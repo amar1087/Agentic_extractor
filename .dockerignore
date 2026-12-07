@@ -1,0 +1,13 @@
+node_modules
+web/node_modules
+.pnpm-store
+dist
+web/dist
+src/generated
+storage
+.env
+.env.*
+!.env.example
+.git
+.DS_Store
+.claude
