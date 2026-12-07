@@ -8,7 +8,7 @@ import type { gmail_v1 } from 'googleapis';
 import { prisma } from '../../db/client.js';
 import { publish } from '../../events/bus.js';
 import { ingestDocument, isSupportedMime } from '../ingest.js';
-import { gmailForOrg, markNeedsReauth } from './oauth.js';
+import { gmailForOrg, isGmailConfigured, markNeedsReauth } from './oauth.js';
 
 const QUERY = '(subject:(invoice OR bill OR "payment due" OR statement) OR filename:pdf) -in:sent -in:chats';
 const FIRST_SYNC_DAYS = 30;
@@ -24,9 +24,24 @@ function flattenParts(part: gmail_v1.Schema$MessagePart | undefined): gmail_v1.S
 
 const decode = (data: string) => Buffer.from(data.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 
+// Why there is no usable mailbox, so the UI can say what to do instead of a bare "not connected"
+async function notConnectedReason(orgId: string) {
+  if (!isGmailConfigured()) {
+    return { reason: 'not_configured' as const, message: 'Gmail is not set up on the server: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, restart, then connect Gmail in Settings' };
+  }
+  const conn = await prisma.mailboxConnection.findUnique({ where: { orgId } });
+  if (!conn) {
+    return { reason: 'not_connected' as const, message: 'No Gmail account is connected yet: go to Settings and click Connect Gmail' };
+  }
+  return {
+    reason: 'needs_reauth' as const,
+    message: `Gmail access for ${conn.emailAddress} expired or was revoked: go to Settings and click Reconnect`,
+  };
+}
+
 export async function syncGmail(orgId: string) {
   const client = await gmailForOrg(orgId);
-  if (!client) return { imported: 0, skipped: 0, scanned: 0, connected: false };
+  if (!client) return { imported: 0, skipped: 0, scanned: 0, connected: false, ...(await notConnectedReason(orgId)) };
   const { gmail, conn } = client;
 
   const since = conn.lastSyncedAt ?? new Date(Date.now() - FIRST_SYNC_DAYS * 86_400_000);
@@ -73,7 +88,10 @@ export async function syncGmail(orgId: string) {
       }
     } while (pageToken);
   } catch (err: any) {
-    if (err.code === 401 || /invalid_grant/.test(err.message)) await markNeedsReauth(orgId);
+    if (err.code === 401 || err.status === 401 || /invalid_grant/.test(err.message ?? '')) {
+      await markNeedsReauth(orgId);
+      return { imported, skipped, scanned, connected: false, ...(await notConnectedReason(orgId)) };
+    }
     throw err;
   }
 

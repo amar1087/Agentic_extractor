@@ -31,7 +31,8 @@ function Mailbox() {
     setBusy("sync");
     try {
       const r = await api("/mailbox/sync", { method: "POST" });
-      toast(`${r.imported} new invoice(s) from ${r.scanned} email(s)`);
+      if (r.connected) toast(`${r.imported} new invoice(s) from ${r.scanned} email(s)`);
+      else toast(r.message ?? "Gmail is not connected", "warn");
       mb.reload();
     } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(null); }
   };

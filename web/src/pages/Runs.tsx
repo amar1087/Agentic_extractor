@@ -56,7 +56,7 @@ function IngestPanel({ onCreated }: { onCreated: (jobId: string) => void }) {
   const sync = () =>
     handle("gmail", async () => {
       const r = await api("/mailbox/sync", { method: "POST" });
-      toast(r.connected ? `Gmail: ${r.imported} new invoice(s), ${r.skipped} already seen (${r.scanned} emails scanned)` : "Gmail is not connected", r.connected ? "ok" : "warn");
+      toast(r.connected ? `Gmail: ${r.imported} new invoice(s), ${r.skipped} already seen (${r.scanned} emails scanned)` : r.message ?? "Gmail is not connected", r.connected ? "ok" : "warn");
     });
 
   const tabs = [
