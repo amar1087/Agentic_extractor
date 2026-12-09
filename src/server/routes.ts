@@ -45,6 +45,11 @@ api.post("/auth/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
+// Plain liveness probe for the Render health check (render.yaml); no DB or LLM calls
+api.get("/healthz", (_req, res) => {
+  res.json({ ok: true });
+});
+
 api.get("/health", async (_req, res) => {
   const [db, llm] = await Promise.all([
     prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
