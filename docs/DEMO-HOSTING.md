@@ -20,14 +20,16 @@ tester ──https──▶ Cloudflare ──tunnel──▶ cloudflared ──�
   (`launchctl setenv OLLAMA_HOST 0.0.0.0`, restart Ollama) and keep the macOS
   firewall on so port 11434 isn't open to your network.
 - **Linux:** Ollama listens on `127.0.0.1` by default, which containers can't
-  reach. Make it listen on the Docker bridge as well:
+  reach. Bind it to the Docker bridge address only (usually `172.17.0.1`,
+  check with `ip addr show docker0`):
   `sudo systemctl edit ollama` → add
   ```
   [Service]
-  Environment="OLLAMA_HOST=0.0.0.0"
+  Environment="OLLAMA_HOST=172.17.0.1"
   ```
-  then `sudo systemctl restart ollama`. Make sure your firewall does **not**
-  allow port 11434 from outside your machine/LAN.
+  then `sudo systemctl restart ollama` and set
+  `LLM_BASE_URL=http://172.17.0.1:11434` in `.env.demo`. Avoid `0.0.0.0`, which
+  exposes the unauthenticated Ollama API on every interface.
 
 Pull the models once: `ollama pull qwen2.5:7b` and `ollama pull qwen2.5vl:7b`.
 
@@ -51,8 +53,15 @@ the demo database with `docker compose -f docker-compose.demo.yml down -v`
 docker compose -f docker-compose.demo.yml --env-file .env.demo up -d --build
 docker compose -f docker-compose.demo.yml --env-file .env.demo logs -f app
 ```
-Open http://localhost:3000, sign in, upload a file from `samples/`, and check
+Open http://127.0.0.1:3000, sign in, upload a file from `samples/`, and check
 it extracts. Nothing is public at this point.
+
+If a different app shows up instead, another program is using port 3000 on
+this machine. Use `http://127.0.0.1:3000`, or set `HOST_PORT` in `.env.demo`
+to a free port and run the `up -d` command again.
+
+After changing anything in `.env.demo`, apply it with `up -d app` (a plain
+`restart` keeps the old values).
 
 ## 4. Go public
 

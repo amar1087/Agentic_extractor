@@ -54,7 +54,7 @@ services:
       - demo_storage:/app/storage
     ports:
       # only this machine can open it directly; testers come in through the tunnel
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${HOST_PORT:-3000}:3000"
     restart: unless-stopped
 
   # Option 1: free quick tunnel, no Cloudflare account or domain needed.
