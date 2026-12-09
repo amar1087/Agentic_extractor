@@ -1,7 +1,7 @@
 # Agentic Extractor — Invoice Manager
 
-**A team of AI agents that processes invoices end to end, running on a local LLM so no
-invoice data has to leave your machine.**
+**A team of AI agents that processes invoices end to end. With a local LLM (the default),
+no invoice data has to leave your machine.**
 
 Accounts payable is still painfully manual: reading PDFs, re-typing totals, checking
 vendors and chasing due dates. Agentic Extractor hands each of those jobs to a
@@ -21,15 +21,19 @@ before and after each due date.
   reject, and the run resumes exactly where it stopped.
 - **Durable runs.** Graph state is checkpointed in Postgres, so a paused invoice
   survives restarts.
-- **Private by default.** Extraction runs on a local model through Ollama (any
-  OpenAI-compatible server also works). PDFs, plain text, emails and images (with a
-  vision model) are supported.
+- **Private by default.** Extraction runs on a local model through Ollama. Any
+  OpenAI-compatible server also works, but note that a hosted endpoint receives the
+  invoice text and images, so keep `LLM_BASE_URL` local if data must stay on your machine.
+- **Many input types.** Text-based PDFs, plain text, email bodies and images (with a
+  vision model). Scanned PDFs without a text layer aren't OCR'd yet; they go to human
+  review, so send scans as images.
 - **Payment reminders.** LLM-drafted reminders go out 3 days before, on, and 7 days after
   the due date, through Gmail or SMTP, with a template fallback if the model is offline.
 - **Live dashboard.** Watch each agent step stream in over SSE, work the review queue,
   and track the ledger, reminders and vendor whitelist.
-- **Safe ingestion.** SHA-256 content hashing makes ingestion idempotent, so the same
-  invoice is never processed twice.
+- **Safe ingestion.** SHA-256 content hashing makes ingestion idempotent, so the exact
+  same file is never processed twice, and the Compliance agent rejects a repeated
+  invoice number before it reaches the ledger.
 
 ## Screenshots
 
