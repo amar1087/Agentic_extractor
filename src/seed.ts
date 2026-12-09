@@ -25,6 +25,19 @@ async function main() {
     create: { orgId: org.id, email, name: "Demo Admin", role: "admin", passwordHash: hashPassword(password) },
   });
 
+  // Optional least-privilege login to share with testers (can upload and review,
+  // can't change settings, vendors, users or the mailbox)
+  const testerEmail = process.env.SEED_TESTER_EMAIL?.toLowerCase();
+  const testerPassword = process.env.SEED_TESTER_PASSWORD;
+  if (testerEmail && testerPassword) {
+    await prisma.user.upsert({
+      where: { email: testerEmail },
+      update: { passwordHash: hashPassword(testerPassword), role: "reviewer" },
+      create: { orgId: org.id, email: testerEmail, name: "Demo Tester", role: "reviewer", passwordHash: hashPassword(testerPassword) },
+    });
+    console.log(`Seeded tester login ${testerEmail} (reviewer)`);
+  }
+
   await prisma.tenantConfig.upsert({
     where: { orgId: org.id },
     update: {},

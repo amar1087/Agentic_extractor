@@ -44,6 +44,10 @@ services:
       LLM_CONCURRENCY: "1"
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@demo.test}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD in .env.demo}
+      # login to share with testers (reviewer role: no settings/users/vendors)
+      SEED_TESTER_EMAIL: ${SEED_TESTER_EMAIL:-tester@demo.test}
+      SEED_TESTER_PASSWORD: ${SEED_TESTER_PASSWORD:-}
+      INGEST_LIMIT_PER_HOUR: ${INGEST_LIMIT_PER_HOUR:-30}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
