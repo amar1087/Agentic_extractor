@@ -12,3 +12,4 @@ web/dist
 .DS_Store
 .pnpm-store/
 *.tsbuildinfo
+.env.demo

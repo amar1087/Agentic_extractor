@@ -1,0 +1,80 @@
+# Self-hosted tester demo: app + Postgres on this machine, Ollama on the host,
+# public https link through a Cloudflare Tunnel (no ports opened on the router).
+#
+#   cp .env.demo.example .env.demo   # fill in the secrets
+#   docker compose -f docker-compose.demo.yml --env-file .env.demo --profile quick up -d --build
+#
+# See docs/DEMO-HOSTING.md for the full walkthrough.
+name: agentic-demo
+
+services:
+  db:
+    image: postgres:17.5
+    environment:
+      POSTGRES_USER: agentuser
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.demo}
+      POSTGRES_DB: agentdb
+    volumes:
+      - demo_pg:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentuser -d agentdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # no ports: the database is only reachable from the app container
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://agentuser:${DB_PASSWORD}@db:5432/agentdb?schema=public
+      PORT: "3000"
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.demo}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env.demo}
+      STORAGE_DIR: /app/storage
+      LLM_PROVIDER: ollama
+      # Ollama running directly on this machine (outside Docker)
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      LLM_VISION_MODEL: ${LLM_VISION_MODEL:-qwen2.5vl:7b}
+      LLM_CONCURRENCY: "1"
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@demo.test}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD in .env.demo}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - demo_storage:/app/storage
+    ports:
+      # only this machine can open it directly; testers come in through the tunnel
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+  # Option 1: free quick tunnel, no Cloudflare account or domain needed.
+  # The https://<random>.trycloudflare.com link is printed in the logs and
+  # changes every time this container restarts.
+  tunnel-quick:
+    image: cloudflare/cloudflared:latest
+    profiles: ["quick"]
+    command: tunnel --no-autoupdate --url http://app:3000
+    depends_on: [app]
+    restart: unless-stopped
+
+  # Option 2: named tunnel on your own Cloudflare domain (stable link).
+  # Create the tunnel in the Cloudflare dashboard, point its public hostname
+  # at http://app:3000, and put the token in TUNNEL_TOKEN.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["named"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [app]
+    restart: unless-stopped
+
+volumes:
+  demo_pg:
+  demo_storage:
