@@ -7,6 +7,7 @@ import crypto from "crypto";
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { config } from "../config.js";
+import { prisma } from "../db/client.js";
 
 export type Role = "admin" | "reviewer" | "viewer";
 export interface AuthClaims { sub: string; orgId: string; role: Role; email: string; name: string }
@@ -59,15 +60,25 @@ function readCookie(req: Request, name: string) {
 }
 
 // Accepts the browser session cookie or `Authorization: Bearer <jwt>` for API / webhook clients
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
+// The user row is re-read on every request, so removing a user or changing their
+// role takes effect immediately instead of when their token expires.
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   const token = bearer ?? readCookie(req, COOKIE);
   if (!token) return res.status(401).json({ error: "Not signed in" });
+  let claims: AuthClaims;
   try {
-    req.auth = jwt.verify(token, config.jwtSecret) as AuthClaims;
-    next();
+    claims = jwt.verify(token, config.jwtSecret) as AuthClaims;
   } catch {
-    res.status(401).json({ error: "Session expired" });
+    return res.status(401).json({ error: "Session expired" });
+  }
+  try {
+    const user = await prisma.user.findUnique({ where: { id: claims.sub }, select: { orgId: true, role: true, email: true, name: true } });
+    if (!user || user.orgId !== claims.orgId) return res.status(401).json({ error: "Account no longer exists" });
+    req.auth = { sub: claims.sub, orgId: user.orgId, role: user.role as Role, email: user.email, name: user.name };
+    next();
+  } catch (err) {
+    next(err);
   }
 }
 

@@ -526,17 +526,55 @@ api.delete("/mailbox", requireRole("admin"), async (req, res) => {
   res.json({ ok: true });
 });
 
-// ── Users (admin can add reviewers) ───────────────────────────────────────────
+// ── Users (admin only: add, change role, reset password, remove) ─────────────
+
+const USER_FIELDS = { id: true, email: true, name: true, role: true, createdAt: true } as const;
+const RoleEnum = z.enum(["admin", "reviewer", "viewer"]);
+
+async function findOrgUser(orgId: string, id: string) {
+  const user = await prisma.user.findFirst({ where: { id, orgId } });
+  if (!user) throw httpError(404, "User not found");
+  return user;
+}
+
+async function assertNotLastAdmin(orgId: string, userId: string) {
+  const otherAdmins = await prisma.user.count({ where: { orgId, role: "admin", id: { not: userId } } });
+  if (otherAdmins === 0) throw httpError(400, "The organisation needs at least one admin");
+}
 
 api.get("/users", requireRole("admin"), async (req, res) => {
-  res.json(await prisma.user.findMany({ where: { orgId: req.auth!.orgId }, select: { id: true, email: true, name: true, role: true, createdAt: true } }));
+  res.json(await prisma.user.findMany({ where: { orgId: req.auth!.orgId }, select: USER_FIELDS, orderBy: { createdAt: "asc" } }));
 });
 
 api.post("/users", requireRole("admin"), async (req, res) => {
-  const body = z.object({ email: z.string().email(), name: z.string().min(1), role: z.enum(["admin", "reviewer", "viewer"]), password: z.string().min(10) }).parse(req.body);
+  const body = z.object({ email: z.string().email(), name: z.string().trim().min(1), role: RoleEnum, password: z.string().min(10) }).parse(req.body);
+  const email = body.email.toLowerCase();
+  if (await prisma.user.findUnique({ where: { email } })) throw httpError(409, "A user with that email already exists");
   const user = await prisma.user.create({
-    data: { orgId: req.auth!.orgId, email: body.email.toLowerCase(), name: body.name, role: body.role, passwordHash: hashPassword(body.password) },
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+    data: { orgId: req.auth!.orgId, email, name: body.name, role: body.role, passwordHash: hashPassword(body.password) },
+    select: USER_FIELDS,
   });
   res.status(201).json(user);
+});
+
+api.patch("/users/:id", requireRole("admin"), async (req, res) => {
+  const body = z.object({ name: z.string().trim().min(1).optional(), role: RoleEnum.optional(), password: z.string().min(10).optional() }).parse(req.body);
+  const orgId = req.auth!.orgId;
+  const target = await findOrgUser(orgId, String(req.params.id));
+  if (body.role && body.role !== "admin" && target.role === "admin") await assertNotLastAdmin(orgId, target.id);
+  const user = await prisma.user.update({
+    where: { id: target.id },
+    data: { name: body.name, role: body.role, ...(body.password ? { passwordHash: hashPassword(body.password) } : {}) },
+    select: USER_FIELDS,
+  });
+  res.json(user);
+});
+
+api.delete("/users/:id", requireRole("admin"), async (req, res) => {
+  const orgId = req.auth!.orgId;
+  const target = await findOrgUser(orgId, String(req.params.id));
+  if (target.id === req.auth!.sub) throw httpError(400, "You can't remove your own account");
+  if (target.role === "admin") await assertNotLastAdmin(orgId, target.id);
+  await prisma.user.delete({ where: { id: target.id } });
+  res.json({ ok: true });
 });

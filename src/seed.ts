@@ -27,7 +27,7 @@ async function main() {
 
   // Optional least-privilege login to share with testers (can upload and review,
   // can't change settings, vendors, users or the mailbox)
-  const testerEmail = process.env.SEED_TESTER_EMAIL?.toLowerCase();
+  const testerEmail = (process.env.SEED_TESTER_EMAIL || "tester@demo.test").toLowerCase();
   const testerPassword = process.env.SEED_TESTER_PASSWORD;
   if (testerEmail && testerPassword) {
     await prisma.user.upsert({
