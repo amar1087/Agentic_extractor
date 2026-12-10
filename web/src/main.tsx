@@ -13,6 +13,7 @@ import { RemindersPage } from "./pages/Reminders";
 import { ReviewPage } from "./pages/Review";
 import { RunsPage } from "./pages/Runs";
 import { SettingsPage } from "./pages/Settings";
+import { UsersPage } from "./pages/Users";
 import { VendorsPage } from "./pages/Vendors";
 
 function App() {
@@ -43,6 +44,7 @@ function App() {
           <Route path="/reminders" element={<RemindersPage />} />
           <Route path="/vendors" element={<VendorsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          {me.user.role === "admin" && <Route path="/users" element={<UsersPage meId={me.user.sub} />} />}
           <Route path="*" element={<OverviewPage />} />
         </Routes>
       </Layout>

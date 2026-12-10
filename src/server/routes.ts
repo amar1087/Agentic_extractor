@@ -20,10 +20,16 @@ import { enqueueJob, enqueueResume, queueDepth } from "../queue/queue.js";
 import { daysFromDue, runReminderAgent, sendReminderNow } from "../reminders/agent.js";
 import { activeChannel } from "../reminders/mailer.js";
 import { InvoiceSchema } from "../validation/schema.js";
+import { clientIp, createLimiter, limitBy } from "./rateLimit.js";
 
 export const api = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 const SAMPLES_DIR = path.resolve("samples");
+
+// Abuse limits for the public tester demo (see docs/DEMO-HOSTING.md)
+const loginFailures = createLimiter({ max: 10, windowMs: 15 * 60_000 }); // per IP and per email
+const ingestLimiter = createLimiter({ max: Number(process.env.INGEST_LIMIT_PER_HOUR ?? 30), windowMs: 60 * 60_000 });
+const limitIngest = limitBy(ingestLimiter, (req) => req.auth?.sub ?? clientIp(req), "Upload limit reached, please try again later");
 
 const httpError = (status: number, message: string) => Object.assign(new Error(message), { status });
 
@@ -31,10 +37,22 @@ const httpError = (status: number, message: string) => Object.assign(new Error(m
 
 api.post("/auth/login", async (req, res) => {
   const { email, password } = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
+  const ipKey = `ip:${clientIp(req)}`;
+  const emailKey = `email:${email.toLowerCase()}`;
+  // checked before the CPU-heavy password hash; a successful sign-in clears the count
+  for (const key of [ipKey, emailKey]) {
+    const probe = loginFailures.hit(key);
+    if (!probe.ok) {
+      res.setHeader("Retry-After", String(probe.retryAfterSec));
+      return res.status(429).json({ error: "Too many sign-in attempts, please try again later" });
+    }
+  }
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
   if (!user || !verifyPassword(password, user.passwordHash)) {
     return res.status(401).json({ error: "Invalid email or password" });
   }
+  loginFailures.reset(ipKey);
+  loginFailures.reset(emailKey);
   const token = issueToken({ sub: user.id, orgId: user.orgId, role: user.role as any, email: user.email, name: user.name });
   setSessionCookie(res, token);
   res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role } });
@@ -192,7 +210,7 @@ api.get("/stats", async (req, res) => {
 
 // ── Ingestion ─────────────────────────────────────────────────────────────────
 
-api.post("/ingest", requireRole("admin", "reviewer"), upload.single("file"), async (req, res) => {
+api.post("/ingest", requireRole("admin", "reviewer"), limitIngest, upload.single("file"), async (req, res) => {
   const orgId = req.auth!.orgId;
   const viaApi = !!req.headers.authorization;
   if (req.file) {
@@ -221,7 +239,7 @@ api.get("/samples", async (_req, res) => {
   res.json(samples);
 });
 
-api.post("/samples/:id/ingest", requireRole("admin", "reviewer"), async (req, res) => {
+api.post("/samples/:id/ingest", requireRole("admin", "reviewer"), limitIngest, async (req, res) => {
   const id = path.basename(String(req.params.id));
   const raw = await fs.readFile(path.join(SAMPLES_DIR, id), "utf-8").catch(() => { throw httpError(404, "Sample not found"); });
   const body = renderSample(raw.split("\n").slice(2).join("\n")).trim();
@@ -508,17 +526,55 @@ api.delete("/mailbox", requireRole("admin"), async (req, res) => {
   res.json({ ok: true });
 });
 
-// ── Users (admin can add reviewers) ───────────────────────────────────────────
+// ── Users (admin only: add, change role, reset password, remove) ─────────────
+
+const USER_FIELDS = { id: true, email: true, name: true, role: true, createdAt: true } as const;
+const RoleEnum = z.enum(["admin", "reviewer", "viewer"]);
+
+async function findOrgUser(orgId: string, id: string) {
+  const user = await prisma.user.findFirst({ where: { id, orgId } });
+  if (!user) throw httpError(404, "User not found");
+  return user;
+}
+
+async function assertNotLastAdmin(orgId: string, userId: string) {
+  const otherAdmins = await prisma.user.count({ where: { orgId, role: "admin", id: { not: userId } } });
+  if (otherAdmins === 0) throw httpError(400, "The organisation needs at least one admin");
+}
 
 api.get("/users", requireRole("admin"), async (req, res) => {
-  res.json(await prisma.user.findMany({ where: { orgId: req.auth!.orgId }, select: { id: true, email: true, name: true, role: true, createdAt: true } }));
+  res.json(await prisma.user.findMany({ where: { orgId: req.auth!.orgId }, select: USER_FIELDS, orderBy: { createdAt: "asc" } }));
 });
 
 api.post("/users", requireRole("admin"), async (req, res) => {
-  const body = z.object({ email: z.string().email(), name: z.string().min(1), role: z.enum(["admin", "reviewer", "viewer"]), password: z.string().min(10) }).parse(req.body);
+  const body = z.object({ email: z.string().email(), name: z.string().trim().min(1), role: RoleEnum, password: z.string().min(10) }).parse(req.body);
+  const email = body.email.toLowerCase();
+  if (await prisma.user.findUnique({ where: { email } })) throw httpError(409, "A user with that email already exists");
   const user = await prisma.user.create({
-    data: { orgId: req.auth!.orgId, email: body.email.toLowerCase(), name: body.name, role: body.role, passwordHash: hashPassword(body.password) },
-    select: { id: true, email: true, name: true, role: true, createdAt: true },
+    data: { orgId: req.auth!.orgId, email, name: body.name, role: body.role, passwordHash: hashPassword(body.password) },
+    select: USER_FIELDS,
   });
   res.status(201).json(user);
+});
+
+api.patch("/users/:id", requireRole("admin"), async (req, res) => {
+  const body = z.object({ name: z.string().trim().min(1).optional(), role: RoleEnum.optional(), password: z.string().min(10).optional() }).parse(req.body);
+  const orgId = req.auth!.orgId;
+  const target = await findOrgUser(orgId, String(req.params.id));
+  if (body.role && body.role !== "admin" && target.role === "admin") await assertNotLastAdmin(orgId, target.id);
+  const user = await prisma.user.update({
+    where: { id: target.id },
+    data: { name: body.name, role: body.role, ...(body.password ? { passwordHash: hashPassword(body.password) } : {}) },
+    select: USER_FIELDS,
+  });
+  res.json(user);
+});
+
+api.delete("/users/:id", requireRole("admin"), async (req, res) => {
+  const orgId = req.auth!.orgId;
+  const target = await findOrgUser(orgId, String(req.params.id));
+  if (target.id === req.auth!.sub) throw httpError(400, "You can't remove your own account");
+  if (target.role === "admin") await assertNotLastAdmin(orgId, target.id);
+  await prisma.user.delete({ where: { id: target.id } });
+  res.json({ ok: true });
 });

@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { BellRing, Building2, FileText, LayoutDashboard, LogOut, Menu, Settings, UserCheck, Workflow, X } from "lucide-react";
+import { BellRing, Building2, FileText, LayoutDashboard, LogOut, Menu, Settings, UserCheck, Users, Workflow, X } from "lucide-react";
 import { ReactNode, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { api, useApi } from "../lib/api";
@@ -18,6 +18,7 @@ const NAV = [
   { to: "/reminders", label: "Reminders", icon: BellRing },
   { to: "/vendors", label: "Vendors", icon: Building2 },
   { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/users", label: "Users", icon: Users, adminOnly: true },
 ];
 
 function Logo() {
@@ -50,7 +51,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
     <div className="flex h-full flex-col bg-sidebar px-3 py-5 text-sidebar-text">
       <div className="px-2"><Logo /></div>
       <nav className="mt-8 flex-1 space-y-0.5">
-        {NAV.map(({ to, label, icon: Icon, end, badge }) => (
+        {NAV.filter((n) => !n.adminOnly || me.user.role === "admin").map(({ to, label, icon: Icon, end, badge }) => (
           <NavLink
             key={to}
             to={to}
