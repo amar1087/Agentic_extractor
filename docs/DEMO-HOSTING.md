@@ -77,8 +77,10 @@ again whenever the link changes.
 
 **Named tunnel (your domain on Cloudflare, stable link):** in the Cloudflare
 dashboard → Zero Trust → Networks → Tunnels → Create tunnel (cloudflared),
-add a public hostname pointing at `http://app:3000`, copy the token into
-`TUNNEL_TOKEN`, set `APP_URL` to that hostname, then
+add a public hostname pointing at `http://app:3000`, copy only the token
+(the text after `--token`) into `TUNNEL_TOKEN`. Don't run the `docker run`
+command Cloudflare shows: that container can't reach `app` and gives a 502.
+Set `APP_URL` to that hostname, then
 `docker compose ... --profile named up -d`.
 
 ## Mac notes
