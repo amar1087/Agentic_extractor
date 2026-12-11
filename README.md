@@ -100,6 +100,10 @@ pnpm seed                            # demo org, admin user, vendor whitelist
 pnpm dev                             # API on :3000 + UI on :5173
 ```
 
+Upgrading from an older checkout that also started Redis? Run
+`docker compose up -d --remove-orphans` once to stop and remove the old `agentic_redis`
+container (the app never used it). Postgres data is not affected.
+
 Open http://localhost:5173 and sign in with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 On **Agent runs → Samples**, each sample exercises a different path through the graph:
 

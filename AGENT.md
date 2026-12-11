@@ -19,7 +19,7 @@ agent sends payment reminders.
 ## Commands
 
 ```bash
-docker compose up -d              # Postgres on :5433 (also starts Redis, which the app doesn't use yet)
+docker compose up -d              # Postgres on :5433
 pnpm install
 pnpm prisma migrate deploy && pnpm prisma generate
 pnpm seed                         # idempotent: demo org, admin user, vendor whitelist
