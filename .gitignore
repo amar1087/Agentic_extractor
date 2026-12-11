@@ -13,3 +13,10 @@ web/dist
 .pnpm-store/
 *.tsbuildinfo
 .env.demo
+
+# test output
+storage-test/
+storage-e2e/
+coverage/
+test-results/
+playwright-report/

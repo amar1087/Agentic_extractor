@@ -1,54 +1,15 @@
 // src/server/index.ts
 // PURPOSE: API server + worker in one process for local use and demos.
-//   - REST API and SSE stream under /api
-//   - Gmail OAuth callback
-//   - serves the built dashboard (web/dist) in production
+//   - the Express app from app.ts (REST API, SSE stream, OAuth callback, built UI)
 //   - background loops: Gmail polling and the reminder agent
 // In AWS the worker half (queue consumer, schedulers) runs as separate ECS tasks.
 
-import express, { NextFunction, Request, Response } from "express";
-import fs from "fs";
-import path from "path";
-import { ZodError } from "zod";
 import { getGraph } from "../agent/graph.js";
 import { config } from "../config.js";
-import { handleCallback, orgIdFromState } from "../ingestion/gmail/oauth.js";
 import { syncAllMailboxes } from "../ingestion/gmail/sync.js";
 import { recoverJobs } from "../queue/queue.js";
 import { runReminderAgent } from "../reminders/agent.js";
-import { api } from "./routes.js";
-
-const app = express();
-app.disable("x-powered-by");
-app.use(express.json({ limit: "2mb" }));
-
-app.use("/api", api);
-
-app.get("/mailbox/oauth/google/callback", async (req, res) => {
-  try {
-    const orgId = orgIdFromState(String(req.query.state ?? ""));
-    await handleCallback(String(req.query.code ?? ""), orgId);
-    res.redirect(`${config.appUrl}/settings?gmail=connected`);
-  } catch (err: any) {
-    res.redirect(`${config.appUrl}/settings?gmail=error&message=${encodeURIComponent(err.message)}`);
-  }
-});
-
-// Built UI (pnpm build:web) — in dev, Vite serves it on :5173 and proxies /api here
-const webDist = path.resolve("web/dist");
-if (fs.existsSync(webDist)) {
-  app.use(express.static(webDist));
-  app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));
-}
-
-app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-  if (err instanceof ZodError) {
-    return res.status(400).json({ error: "Invalid request", issues: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
-  }
-  const status = err.status ?? (err.code === "P2025" ? 404 : 500);
-  if (status >= 500) console.error(err);
-  res.status(status).json({ error: err.message ?? "Internal error" });
-});
+import { app } from "./app.js";
 
 async function main() {
   await getGraph(); // creates the LangGraph checkpoint tables on first boot

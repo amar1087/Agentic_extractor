@@ -56,7 +56,8 @@ export function validateInvoice(invoice: Invoice, now = new Date()): ValidationE
     endOfToday.setUTCHours(23, 59, 59, 999);
     const twoYearsAgo = new Date(now);
     twoYearsAgo.setUTCFullYear(twoYearsAgo.getUTCFullYear() - 2);
-    if (Number.isNaN(issueDate.getTime())) {
+    // JS Date rolls impossible days over (2026-02-30 → March 2), so also require a round trip
+    if (Number.isNaN(issueDate.getTime()) || issueDate.toISOString().slice(0, 10) !== invoice.invoiceMeta.issueDate) {
         errors.push({ rule: 4, field: 'invoiceMeta.issueDate', message: `Issue date "${invoice.invoiceMeta.issueDate}" is not a real date` });
     } else if (issueDate > endOfToday) {
         errors.push({ rule: 4, field: 'invoiceMeta.issueDate', message: `Issue date ${invoice.invoiceMeta.issueDate} is in the future` });
