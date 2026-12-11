@@ -85,7 +85,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 export function requireRole(...roles: Role[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.auth || !roles.includes(req.auth.role)) {
-      return res.status(403).json({ error: `Requires role: ${roles.join(" or ")}` });
+      const yours = req.auth?.role ?? "none";
+      return res.status(403).json({ error: `Your account is a ${yours}; this needs ${roles.join(" or ")}. Ask an admin to change your role on the Users page.` });
     }
     next();
   };
