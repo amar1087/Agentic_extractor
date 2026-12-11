@@ -14,6 +14,17 @@ function required(name: string): string {
   return value;
 }
 
+// "true/1/yes/on" → true, "false/0/no/off" → false, empty → undefined (model default).
+// Anything else is ignored with a warning rather than silently flipping behaviour.
+function parseOptionalBool(name: string): boolean | undefined {
+  const raw = process.env[name]?.trim().toLowerCase();
+  if (!raw) return undefined;
+  if (["true", "1", "yes", "on"].includes(raw)) return true;
+  if (["false", "0", "no", "off"].includes(raw)) return false;
+  console.warn(`${name}="${process.env[name]}" is not true/false; ignoring it`);
+  return undefined;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   appUrl: process.env.APP_URL ?? "http://localhost:5173",
@@ -30,7 +41,7 @@ export const config = {
     apiKey: process.env.LLM_API_KEY,
     concurrency: Number(process.env.LLM_CONCURRENCY ?? 1),
     // Ollama only: "false" disables thinking on reasoning models (qwen3.x, deepseek-r1)
-    think: process.env.LLM_THINK === undefined || process.env.LLM_THINK === "" ? undefined : process.env.LLM_THINK === "true",
+    think: parseOptionalBool("LLM_THINK"),
   },
 
   gmail: {
