@@ -21,9 +21,14 @@ export async function chatJSON(req: ChatJSONRequest): Promise<unknown> {
   const raw = config.llm.provider === "openai" ? await callOpenAI(req, model) : await callOllama(req, model);
 
   // Constrained decoding should give clean JSON, but small models occasionally
-  // wrap it in prose or fences — take the outermost object.
-  const match = raw.match(/\{[\s\S]*\}/);
-  if (!match) throw new Error("Model response did not contain a JSON object");
+  // wrap it in prose or fences — take the outermost object. Reasoning models
+  // (qwen3.x, deepseek-r1, ...) may also prepend a <think>...</think> block.
+  const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  if (!match) {
+    const preview = cleaned.replace(/\s+/g, " ").slice(0, 160) || "(empty reply)";
+    throw new Error(`Model response did not contain a JSON object. Model ${model} said: ${preview}`);
+  }
   try {
     return JSON.parse(match[0]);
   } catch {
@@ -65,6 +70,9 @@ async function callOllama(req: ChatJSONRequest, model: string): Promise<string> 
       model,
       stream: false,
       format: req.schema,
+      // Reasoning models: LLM_THINK=false turns thinking off (faster, and the reply is
+      // only the JSON). Left unset, the model's default is used.
+      ...(config.llm.think !== undefined ? { think: config.llm.think } : {}),
       options: { temperature: req.temperature ?? 0.1, top_p: 0.9 },
       messages: [
         { role: "system", content: req.system },
@@ -74,7 +82,11 @@ async function callOllama(req: ChatJSONRequest, model: string): Promise<string> 
   });
   if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json();
-  return data.message?.content ?? "";
+  const content: string = data.message?.content ?? "";
+  // Some reasoning models put the whole answer in the thinking channel and leave
+  // content empty; fall back to it so the JSON can still be found.
+  if (!/\{/.test(content) && typeof data.message?.thinking === "string") return `${content}\n${data.message.thinking}`;
+  return content;
 }
 
 async function callOpenAI(req: ChatJSONRequest, model: string): Promise<string> {

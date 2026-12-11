@@ -29,6 +29,8 @@ export const config = {
     visionModel: process.env.LLM_VISION_MODEL ?? "qwen2.5vl:7b",
     apiKey: process.env.LLM_API_KEY,
     concurrency: Number(process.env.LLM_CONCURRENCY ?? 1),
+    // Ollama only: "false" disables thinking on reasoning models (qwen3.x, deepseek-r1)
+    think: process.env.LLM_THINK === undefined || process.env.LLM_THINK === "" ? undefined : process.env.LLM_THINK === "true",
   },
 
   gmail: {
