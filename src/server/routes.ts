@@ -225,7 +225,7 @@ api.post("/ingest", requireRole("admin", "reviewer"), limitIngest, upload.single
 
 // Sample invoices let a fresh install demo every path through the graph.
 // {{DATE:+5}} placeholders are relative to today so due-date reminders stay realistic.
-function renderSample(text: string, now = new Date()) {
+export function renderSample(text: string, now = new Date()) {
   return text.replace(/\{\{DATE:([+-]\d+)\}\}/g, (_m, offset) => new Date(now.getTime() + Number(offset) * 86_400_000).toISOString().slice(0, 10));
 }
 
@@ -446,8 +446,13 @@ api.get("/vendors", async (req, res) => {
     prisma.extractedInvoice.groupBy({ by: ["vendorName"], where: { orgId }, _count: true, _sum: { grandTotalCents: true } }),
   ]);
   res.json(vendors.map((v) => {
-    const t = totals.find((x) => x.vendorName.toLowerCase() === v.vendorName.toLowerCase());
-    return { ...v, invoiceCount: t?._count ?? 0, totalCents: t?._sum.grandTotalCents ?? 0 };
+    // Sum every spelling ("ACME CORP" and "Acme Corp"), not just the first group found
+    const matches = totals.filter((x) => x.vendorName.toLowerCase() === v.vendorName.toLowerCase());
+    return {
+      ...v,
+      invoiceCount: matches.reduce((n, t) => n + t._count, 0),
+      totalCents: matches.reduce((n, t) => n + (t._sum.grandTotalCents ?? 0), 0),
+    };
   }));
 });
 
