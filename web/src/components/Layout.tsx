@@ -24,9 +24,7 @@ const NAV = [
 function Logo() {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-violet-900/40">
-        <svg viewBox="0 0 32 32" className="h-5 w-5"><path d="M9 22l7-12 7 12" stroke="white" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /><circle cx="16" cy="10" r="2.2" fill="white" /></svg>
-      </div>
+      <img src="/logo.svg" alt="" className="h-9 w-9 shrink-0 rounded-[10px] shadow-lg shadow-violet-950/50" />
       <div className="leading-tight">
         <div className="text-sm font-semibold text-white">Agentic Extractor</div>
         <div className="text-[11px] text-sidebar-text/70">Invoice manager</div>

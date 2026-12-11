@@ -30,7 +30,7 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
       <div className="relative hidden overflow-hidden bg-sidebar p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="pointer-events-none absolute -left-32 -top-32 h-[520px] w-[520px] rounded-full bg-violet-600/25 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-40 right-0 h-[420px] w-[420px] rounded-full bg-indigo-500/20 blur-3xl" />
-        <div className="relative text-sm font-semibold tracking-wide text-violet-200">AGENTIC EXTRACTOR</div>
+        <div className="relative flex items-center gap-3 text-sm font-semibold tracking-wide text-violet-200"><img src="/logo.svg" alt="" className="h-10 w-10 rounded-xl shadow-lg shadow-violet-950/60" />AGENTIC EXTRACTOR</div>
         <div className="relative">
           <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
             From inbox to payables, without the copy-paste.
