@@ -42,6 +42,7 @@ services:
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
       LLM_VISION_MODEL: ${LLM_VISION_MODEL:-qwen2.5vl:7b}
       LLM_CONCURRENCY: "1"
+      LLM_THINK: ${LLM_THINK:-}
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@demo.test}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?set SEED_ADMIN_PASSWORD in .env.demo}
       # login to share with testers (reviewer role: no settings/users/vendors)
