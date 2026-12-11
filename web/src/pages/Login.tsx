@@ -33,8 +33,11 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
         <div className="relative text-sm font-semibold tracking-wide text-violet-200">AGENTIC EXTRACTOR</div>
         <div className="relative">
           <h1 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-            Seven agents. Every invoice in your inbox, extracted, audited and paid on time.
+            From inbox to payables, without the copy-paste.
           </h1>
+          <p className="mt-4 max-w-md text-base leading-relaxed text-white/60">
+            AI agents read every invoice, check the math, flag what needs a human and remind you before it's due. All on a model that runs on your own machine.
+          </p>
           <div className="mt-10 grid max-w-lg grid-cols-1 gap-2 sm:grid-cols-2">
             {crew.map((n) => {
               const a = AGENTS[n];
@@ -59,7 +62,7 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
       <div className="flex items-center justify-center px-4 py-12">
         <form onSubmit={submit} className="w-full max-w-sm">
           <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
-          <p className="mt-1 text-sm text-muted">Use the admin account created by <code className="font-mono text-xs">pnpm seed</code>.</p>
+          <p className="mt-1 text-sm text-muted">Use the email and password you were given.</p>
           <div className="mt-8 space-y-4">
             <div>
               <label className="label" htmlFor="email">Email</label>
