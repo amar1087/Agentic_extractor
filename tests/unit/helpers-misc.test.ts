@@ -1,3 +1,7 @@
+// tests/unit/helpers-misc.test.ts
+// PURPOSE: Small pure helpers: ingestion source and file-type checks, reminder
+// due-date maths.
+
 import { describe, expect, it } from "vitest";
 import { isSupportedMime, sourceTypeFor } from "../../src/ingestion/ingest.js";
 import { daysFromDue, kindFor } from "../../src/reminders/agent.js";
