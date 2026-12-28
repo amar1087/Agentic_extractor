@@ -1,3 +1,7 @@
+// tests/integration/ingest.test.ts
+// PURPOSE: Document intake: uploads and pasted text, the shared ingestDocument
+// entry point, and the sample invoices.
+
 import fs from "fs/promises";
 import request from "supertest";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -138,7 +142,7 @@ describe("sample invoices", () => {
   it("GET /api/samples lists every sample with dates filled in", async () => {
     const res = await request(app).get("/api/samples").set(ctx.as.viewer);
     expect(res.status).toBe(200);
-    expect(res.body.map((s: any) => s.id)).toEqual(expect.arrayContaining(["1-northwind-cloud.txt", "4-umbrella-math-error.txt"]));
+    expect(res.body.map((s: { id: unknown }) => s.id)).toEqual(expect.arrayContaining(["1-northwind-cloud.txt", "4-umbrella-math-error.txt"]));
     for (const s of res.body) {
       expect(s.title).toBeTruthy();
       expect(s.preview).not.toContain("{{DATE");

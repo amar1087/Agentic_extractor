@@ -1,3 +1,6 @@
+// tests/integration/review-api.test.ts
+// PURPOSE: The human review queue and the decision endpoint that resumes a job.
+
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { enqueueResume } from "../../src/queue/queue.js";
@@ -27,8 +30,8 @@ describe("review queue", () => {
     const second = await pendingReview();
     const done = await pendingReview(undefined, { resolvedAt: new Date() });
     const res = await request(app).get("/api/review").set(ctx.as.viewer);
-    expect(res.body.map((r: any) => r.jobId)).toEqual([first.id, second.id]);
-    expect(res.body.map((r: any) => r.jobId)).not.toContain(done.id);
+    expect(res.body.map((r: { jobId: unknown }) => r.jobId)).toEqual([first.id, second.id]);
+    expect(res.body.map((r: { jobId: unknown }) => r.jobId)).not.toContain(done.id);
     expect(res.body[0].job).toMatchObject({ id: first.id, fileName: "test.txt", status: "AWAITING_REVIEW" });
   });
 
@@ -59,9 +62,8 @@ describe("POST /api/review/:jobId/decision", () => {
 
   it("rejects an invalid correction with the field problems", async () => {
     const job = await pendingReview();
-    const bad: any = makeInvoice();
-    bad.totals.grandTotal = "lots";
-    const res = await decide(job.id, { action: "APPROVE", corrected: bad });
+    const bad = makeInvoice();
+    const res = await decide(job.id, { action: "APPROVE", corrected: { ...bad, totals: { ...bad.totals, grandTotal: "lots" } } });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("Corrected invoice is invalid");
     expect(res.body.issues[0]).toMatch(/^totals\.grandTotal:/);
