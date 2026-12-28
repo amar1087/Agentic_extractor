@@ -4,7 +4,7 @@
 //   pnpm test:e2e            (needs Postgres; see tests/README.md)
 
 import { defineConfig, devices } from "@playwright/test";
-import { E2E_PORT } from "./e2e/env.js";
+import { E2E_HOST, E2E_PORT } from "./e2e/env.js";
 
 export default defineConfig({
   testDir: "e2e",
@@ -15,7 +15,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: {
-    baseURL: `http://localhost:${E2E_PORT}`,
+    baseURL: `http://${E2E_HOST}:${E2E_PORT}`,
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
     // a preinstalled Chromium can be used instead of `playwright install`
@@ -23,8 +23,9 @@ export default defineConfig({
   },
   webServer: {
     command: "pnpm build:web && tsx e2e/server.ts",
-    url: `http://localhost:${E2E_PORT}/api/healthz`,
-    reuseExistingServer: !process.env.CI,
+    url: `http://${E2E_HOST}:${E2E_PORT}/api/healthz`,
+    // always start our own: a server already on this port may not have the e2e seed
+    reuseExistingServer: false,
     timeout: 180_000,
     stdout: "ignore",
     stderr: "pipe",

@@ -2,6 +2,8 @@
 // PURPOSE: Shared settings for the Playwright server and specs.
 
 export const E2E_PORT = Number(process.env.E2E_PORT ?? 3100);
+// The test server has known passwords, so it only listens on loopback
+export const E2E_HOST = "127.0.0.1";
 
 export const E2E_ENV = {
   NODE_ENV: "test",
@@ -10,7 +12,7 @@ export const E2E_ENV = {
   JWT_SECRET: "e2e-jwt-secret-not-for-production",
   ENCRYPTION_KEY: "0".repeat(63) + "2",
   STORAGE_DIR: "storage-e2e",
-  APP_URL: `http://localhost:${E2E_PORT}`,
+  APP_URL: `http://${E2E_HOST}:${E2E_PORT}`,
   LLM_PROVIDER: "ollama",
   LLM_MODEL: "qwen2.5:7b",
   GOOGLE_CLIENT_ID: "",

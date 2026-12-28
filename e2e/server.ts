@@ -2,7 +2,7 @@
 // PURPOSE: Boots the real API (serving the built dashboard) for Playwright against a
 // throwaway database and the deterministic fake model. Started by playwright.config.ts.
 
-import { E2E_ENV, USERS } from "./env.js";
+import { E2E_ENV, E2E_HOST, USERS } from "./env.js";
 import { startE2ELLM } from "./fake-llm.js";
 import { prepareDatabase } from "../tests/helpers/global-db.js";
 
@@ -22,5 +22,11 @@ for (const u of Object.values(USERS)) {
 }
 await prisma.tenantConfig.create({ data: { orgId: org.id, reviewerEmails: [], supportedCurrencies: [], reminderRecipients: [] } });
 await prisma.vendorWhitelist.create({ data: { orgId: org.id, vendorName: "Acme Corporation", approvedBy: "seed" } });
+
+// index.ts listens on every interface; the e2e server (seeded with known passwords)
+// must only be reachable from this machine
+const { app } = await import("../src/server/app.js");
+const listen = app.listen.bind(app);
+app.listen = ((port: number, onListening?: () => void) => listen(port, E2E_HOST, onListening)) as typeof app.listen;
 
 await import("../src/server/index.js");

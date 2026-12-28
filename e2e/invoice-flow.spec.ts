@@ -24,30 +24,33 @@ test("a clean invoice from an approved vendor goes straight to Payables", async 
 });
 
 test("an unknown vendor waits for review; approve & whitelist stores it", async ({ page }) => {
-  const inv = invoiceDoc({ vendor: "Initech Software" });
+  // A unique vendor per attempt: a retried attempt must not find it already whitelisted
+  const vendor = `Initech Software ${Date.now().toString(36)}`;
+  const inv = invoiceDoc({ vendor });
   await pasteInvoice(page, inv.text);
   await expect(page.getByText("Needs review").first()).toBeVisible({ timeout: 20_000 });
 
   await nav(page, /Review queue/).click();
-  await page.getByRole("link", { name: /Initech Software/ }).click();
+  await page.getByRole("link", { name: new RegExp(vendor) }).click();
   await expect(page.getByText("Unknown vendor").first()).toBeVisible();
   await page.getByRole("button", { name: /Approve & whitelist/ }).click();
   await expect(page.getByText("Approved — the graph is resuming from its checkpoint")).toBeVisible();
   await expect(page.getByText("Complete").first()).toBeVisible({ timeout: 20_000 });
 
   await nav(page, "Vendors").click();
-  await expect(page.getByRole("cell", { name: "Initech Software", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: vendor, exact: true })).toBeVisible();
   await nav(page, "Payables").click();
   await expect(page.getByRole("row", { name: new RegExp(inv.id) })).toBeVisible();
 });
 
 test("an invoice whose maths never reconciles can be rejected with a reason", async ({ page }) => {
-  const inv = invoiceDoc({ vendor: "Umbrella Supplies", grandTotal: 9999 });
+  const vendor = `Umbrella Supplies ${Date.now().toString(36)}`;
+  const inv = invoiceDoc({ vendor, grandTotal: 9999 });
   await pasteInvoice(page, inv.text);
   await expect(page.getByText("Needs review").first()).toBeVisible({ timeout: 30_000 });
 
   await nav(page, /Review queue/).click();
-  await page.getByRole("link", { name: /Umbrella Supplies/ }).click();
+  await page.getByRole("link", { name: new RegExp(vendor) }).click();
   await page.getByPlaceholder("e.g. Not our vendor, suspected phishing").fill("Totals don't add up");
   await page.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByText("Rejected — the graph is closing this run")).toBeVisible();
