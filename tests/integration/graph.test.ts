@@ -1,3 +1,7 @@
+// tests/integration/graph.test.ts
+// PURPOSE: The full LangGraph agent chain on Postgres checkpoints: happy path,
+// retries, human review, unknown vendors, policies, duplicates and restarts.
+
 // The agent chain end to end: PARSE → EXTRACT → VALIDATE → VERIFY → STORE, with
 // retries, human review and every exit, against Postgres and a fake LLM.
 
@@ -6,11 +10,14 @@ import fs from "fs/promises";
 import path from "path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { resumeJob, runJob } from "../../src/agent/graph.js";
-import type { ReviewDecision } from "../../src/agent/state.js";
+import type { AgentStateType, ReviewDecision } from "../../src/agent/state.js";
 import { config } from "../../src/config.js";
 import { createOrg, prisma, resetDb } from "../helpers/db.js";
 import { FakeLLM, startFakeLLM } from "../helpers/fake-llm.js";
 import { invoiceText, makeInvoice } from "../helpers/invoice.js";
+
+/** What hitlNode saves on the checkpoint row. */
+type Snapshot = { extracted: unknown; errors: string[]; retryCount: number };
 
 let llm: FakeLLM;
 let orgId: string;
@@ -131,8 +138,8 @@ describe("retries", () => {
     expect(await job(j.id)).toMatchObject({ status: "AWAITING_REVIEW", currentNode: "HUMAN_REVIEW" });
     const cp = await checkpoint(j.id);
     expect(cp).toMatchObject({ reason: "VALIDATION_EXHAUSTED", nodeAt: "HUMAN_REVIEW", resolvedAt: null });
-    expect((cp.snapshot as any).errors[0]).toMatch(/^Rule 2/);
-    expect((cp.snapshot as any).retryCount).toBe(3);
+    expect((cp.snapshot as Snapshot).errors[0]).toMatch(/^Rule 2/);
+    expect((cp.snapshot as Snapshot).retryCount).toBe(3);
     expect((await timeline(j.id)).at(-1)).toBe("HUMAN_REVIEW:WAITING");
   });
 
@@ -152,7 +159,7 @@ describe("retries", () => {
     expect(paused).toBe(true);
     expect(state.errors[0]).toMatch(/^EXTRACT error:/);
     expect(await checkpoint(j.id)).toMatchObject({ reason: "VALIDATION_EXHAUSTED" });
-    expect(((await checkpoint(j.id)).snapshot as any).extracted).toBeNull();
+    expect(((await checkpoint(j.id)).snapshot as Snapshot).extracted).toBeNull();
   });
 });
 
@@ -291,7 +298,7 @@ describe("tenant policies", () => {
     expect((await runJob(j.id)).paused).toBe(true);
     const cp = await checkpoint(j.id);
     expect(cp.reason).toBe("POLICY");
-    expect((cp.snapshot as any).errors[0]).toContain(message);
+    expect((cp.snapshot as Snapshot).errors[0]).toContain(message);
     expect((await resumeJob(j.id, decision("APPROVE"))).state.status).toBe("COMPLETED");
     expect((await timeline(j.id)).slice(-2)).toEqual(["HUMAN_REVIEW:APPROVE", "STORE:PASS"]);
   });
@@ -375,6 +382,6 @@ describe("STORE edge cases", () => {
 
   it("fails cleanly with nothing to store", async () => {
     const { storeNode } = await import("../../src/agent/nodes/store.js");
-    expect(await storeNode({ extracted: null } as any)).toEqual({ status: "STORE_FAILED", errors: ["No extracted invoice to store"] });
+    expect(await storeNode({ extracted: null } as unknown as AgentStateType)).toEqual({ status: "STORE_FAILED", errors: ["No extracted invoice to store"] });
   });
 });
