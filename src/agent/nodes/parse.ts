@@ -14,7 +14,9 @@ export async function parseNode(state: AgentStateType): Promise<Partial<AgentSta
       if (!state.filePath) throw new Error("EMAIL_PDF job has no stored file");
       const parser = new PDFParse({ data: await fs.readFile(state.filePath) });
       try {
-        rawContent = (await parser.getText()).text.trim();
+        // No page separators: pdf-parse adds "-- 1 of 1 --" by default, which made a
+        // scanned PDF look like 12 characters of text and skip the no-text-layer check
+        rawContent = (await parser.getText({ pageJoiner: "" })).text.trim();
       } finally {
         await parser.destroy();
       }
