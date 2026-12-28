@@ -1,3 +1,7 @@
+// tests/unit/validation-engine.test.ts
+// PURPOSE: The six business rules in validateInvoice, one block per rule, plus how
+// errors are reported when several fail at once.
+
 import { describe, expect, it } from "vitest";
 import { ISO_4217, validateInvoice } from "../../src/validation/engine.js";
 import { isoDay, makeInvoice } from "../helpers/invoice.js";
