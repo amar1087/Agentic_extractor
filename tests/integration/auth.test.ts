@@ -1,3 +1,6 @@
+// tests/integration/auth.test.ts
+// PURPOSE: Login, sessions and the public health endpoints over HTTP.
+
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
