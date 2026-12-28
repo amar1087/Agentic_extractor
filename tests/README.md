@@ -21,7 +21,8 @@ on the prompts the agents sent. The Playwright server uses `e2e/fake-llm.ts`, wh
 ## Database
 
 Integration and end-to-end tests need Postgres. They create their own databases and
-**truncate every table**, so they refuse to run unless the database name contains `test`.
+**truncate every table**, so they refuse to run unless the database name ends in `_test`
+(lowercase letters, digits and underscores only).
 
 ```bash
 docker compose up -d                 # Postgres on :5433, as for development
@@ -30,8 +31,15 @@ pnpm exec playwright install chromium
 pnpm test:e2e                        # builds the UI, uses agentic_e2e_test
 ```
 
-Point them elsewhere with `TEST_DATABASE_URL` and `E2E_DATABASE_URL`. Your `.env` is
-never used: test settings are fixed in `vitest.config.ts` and `e2e/env.ts`.
+Your `.env` is never used: test settings are fixed in `vitest.config.ts` and `e2e/env.ts`.
+These variables, read only by the test harness, change where the tests run:
+
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `TEST_DATABASE_URL` | `postgresql://agentuser:localpassword@localhost:5433/agentic_test` | Vitest integration tests |
+| `E2E_DATABASE_URL` | `postgresql://agentuser:localpassword@localhost:5433/agentic_e2e_test` | Playwright server |
+| `E2E_PORT` | `3100` | Playwright server (listens on 127.0.0.1 only) |
+| `PLAYWRIGHT_CHROMIUM_PATH` | unset | Use an installed Chromium instead of `playwright install` |
 
 ## Writing a test
 
