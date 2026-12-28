@@ -1,3 +1,6 @@
+// tests/unit/config.test.ts
+// PURPOSE: How src/config.ts reads and validates the environment.
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // config.ts reads process.env once at import, so each case re-imports it

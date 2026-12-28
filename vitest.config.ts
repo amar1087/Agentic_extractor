@@ -3,7 +3,7 @@
 //   unit        — pure logic and agents against a fake LLM; no database needed
 //   integration — API, graph, reminders and Gmail sync against a real Postgres
 // Integration tests TRUNCATE every table, so they refuse to run unless the database
-// name contains "test". Point TEST_DATABASE_URL at a throwaway database.
+// name ends in "_test". Point TEST_DATABASE_URL at a throwaway database.
 
 import { defineConfig } from "vitest/config";
 

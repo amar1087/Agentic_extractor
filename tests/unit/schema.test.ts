@@ -1,8 +1,31 @@
+// tests/unit/schema.test.ts
+// PURPOSE: The Zod invoice schema (what the LLM reply must parse as) and the
+// hand-written JSON Schema used for constrained decoding, kept in step.
+
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { InvoiceJSONSchema, InvoiceSchema } from "../../src/validation/schema.js";
 import { makeInvoice } from "../helpers/invoice.js";
 
 const parse = (v: unknown) => InvoiceSchema.safeParse(v);
+
+interface SchemaNode {
+  type?: string | string[];
+  properties?: Record<string, SchemaNode>;
+  items?: SchemaNode;
+  anyOf?: SchemaNode[];
+  required?: string[];
+  additionalProperties?: unknown;
+}
+
+/** Overwrite the value at a dotted path ("items.0.quantity") on a JSON clone. */
+function setAt<T extends object>(target: T, path: string, value: unknown): T {
+  const keys = path.split(".");
+  let node = target as Record<string, unknown>;
+  for (const key of keys.slice(0, -1)) node = node[key] as Record<string, unknown>;
+  node[keys[keys.length - 1]] = value;
+  return target;
+}
 const issues = (v: unknown) => {
   const r = parse(v);
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
@@ -37,21 +60,21 @@ describe("InvoiceSchema (contract for LLM output)", () => {
     expect(r.success && r.data.invoiceMeta.currency).toBe("USD");
   });
 
-  it.each([
-    ["empty vendor name", (i: any) => (i.vendor.name = ""), "vendor.name"],
-    ["empty invoice id", (i: any) => (i.invoiceMeta.invoiceId = ""), "invoiceMeta.invoiceId"],
-    ["non-ISO issue date", (i: any) => (i.invoiceMeta.issueDate = "15/06/2026"), "invoiceMeta.issueDate"],
-    ["non-ISO due date", (i: any) => (i.invoiceMeta.dueDate = "June 30"), "invoiceMeta.dueDate"],
-    ["4-letter currency", (i: any) => (i.invoiceMeta.currency = "USDT"), "invoiceMeta.currency"],
-    ["no line items", (i: any) => (i.items = []), "items"],
-    ["zero quantity", (i: any) => (i.items[0].quantity = 0), "items.0.quantity"],
-    ["negative unit price", (i: any) => (i.items[0].unitPrice = -1), "items.0.unitPrice"],
-    ["amount as a string", (i: any) => (i.totals.subtotal = "1,250.00"), "totals.subtotal"],
-    ["zero grand total", (i: any) => (i.totals.grandTotal = 0), "totals.grandTotal"],
-    ["negative tax", (i: any) => (i.totals.tax = -5), "totals.tax"],
-  ])("rejects %s", (_label, mutate, path) => {
-    const inv: any = structuredClone(makeInvoice());
-    mutate(inv);
+  // [label, path to overwrite (also the path Zod reports), bad value]
+  it.each<[string, string, unknown]>([
+    ["empty vendor name", "vendor.name", ""],
+    ["empty invoice id", "invoiceMeta.invoiceId", ""],
+    ["non-ISO issue date", "invoiceMeta.issueDate", "15/06/2026"],
+    ["non-ISO due date", "invoiceMeta.dueDate", "June 30"],
+    ["4-letter currency", "invoiceMeta.currency", "USDT"],
+    ["no line items", "items", []],
+    ["zero quantity", "items.0.quantity", 0],
+    ["negative unit price", "items.0.unitPrice", -1],
+    ["amount as a string", "totals.subtotal", "1,250.00"],
+    ["zero grand total", "totals.grandTotal", 0],
+    ["negative tax", "totals.tax", -5],
+  ])("rejects %s", (_label, path, value) => {
+    const inv = setAt(structuredClone(makeInvoice()), path, value);
     expect(issues(inv)).toContain(path);
   });
 });
@@ -59,16 +82,26 @@ describe("InvoiceSchema (contract for LLM output)", () => {
 describe("InvoiceJSONSchema (constrained decoding)", () => {
   // Every object must list all its keys as required and forbid extras, so the model
   // can't silently drop a field; and no pattern/format keywords that grammar engines choke on.
-  function walk(node: any, path: string, visit: (n: any, p: string) => void) {
+  function walk(node: SchemaNode, path: string, visit: (n: SchemaNode, p: string) => void) {
     visit(node, path);
-    if (node?.type === "object") for (const [k, v] of Object.entries(node.properties)) walk(v, `${path}.${k}`, visit);
-    if (node?.type === "array") walk(node.items, `${path}[]`, visit);
+    if (node.type === "object") for (const [k, v] of Object.entries(node.properties ?? {})) walk(v, `${path}.${k}`, visit);
+    if (node.type === "array" && node.items) walk(node.items, `${path}[]`, visit);
+    for (const branch of node.anyOf ?? []) walk(branch, path, visit);
+  }
+
+  /** Every property path in a schema, e.g. "$.items[].quantity". */
+  function propertyPaths(schema: SchemaNode) {
+    const paths = new Set<string>();
+    walk(schema, "$", (n, p) => {
+      for (const k of Object.keys(n.properties ?? {})) paths.add(`${p}.${k}`);
+    });
+    return [...paths].sort();
   }
 
   it("requires every key and forbids additional properties on every object", () => {
-    walk(InvoiceJSONSchema, "$", (n, p) => {
+    walk(InvoiceJSONSchema as SchemaNode, "$", (n, p) => {
       if (n.type !== "object") return;
-      expect(n.required.sort(), p).toEqual(Object.keys(n.properties).sort());
+      expect([...(n.required ?? [])].sort(), p).toEqual(Object.keys(n.properties ?? {}).sort());
       expect(n.additionalProperties, p).toBe(false);
     });
   });
@@ -78,7 +111,8 @@ describe("InvoiceJSONSchema (constrained decoding)", () => {
     expect(text).not.toMatch(/"(pattern|format|anyOf|oneOf)"/);
   });
 
-  it("covers the same top-level fields as the Zod schema", () => {
-    expect(Object.keys((InvoiceJSONSchema as any).properties).sort()).toEqual(Object.keys(InvoiceSchema.shape).sort());
+  it("covers exactly the Zod schema's fields, at every level", () => {
+    const fromZod = z.toJSONSchema(InvoiceSchema, { io: "input" }) as SchemaNode;
+    expect(propertyPaths(InvoiceJSONSchema as SchemaNode)).toEqual(propertyPaths(fromZod));
   });
 });

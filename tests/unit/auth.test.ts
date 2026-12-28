@@ -1,4 +1,9 @@
-import jwt from "jsonwebtoken";
+// tests/unit/auth.test.ts
+// PURPOSE: Password hashing, JWT issuing, requireRole and the encryption used for
+// stored Gmail refresh tokens.
+
+import type { Request, Response } from "express";
+import jwt, { type JwtPayload } from "jsonwebtoken";
 import { describe, expect, it, vi } from "vitest";
 import { hashPassword, issueToken, requireRole, verifyPassword } from "../../src/auth/session.js";
 import { decrypt, encrypt } from "../../src/auth/crypto.js";
@@ -28,19 +33,20 @@ describe("password hashing (scrypt)", () => {
 describe("issueToken", () => {
   it("signs the claims with an 8-hour expiry", () => {
     const claims = { sub: "u1", orgId: "o1", role: "reviewer" as const, email: "r@x.test", name: "R" };
-    const decoded = jwt.verify(issueToken(claims), process.env.JWT_SECRET!) as any;
+    const decoded = jwt.verify(issueToken(claims), process.env.JWT_SECRET!) as JwtPayload;
     expect(decoded).toMatchObject(claims);
-    expect(decoded.exp - decoded.iat).toBe(8 * 3600);
+    expect(decoded.exp! - decoded.iat!).toBe(8 * 3600);
   });
 });
 
 describe("requireRole", () => {
   function run(role: string | undefined, allowed: ("admin" | "reviewer" | "viewer")[]) {
-    const res: any = {};
-    res.status = vi.fn(() => res);
-    res.json = vi.fn(() => res);
+    const res = { status: vi.fn(), json: vi.fn() };
+    res.status.mockReturnValue(res);
+    res.json.mockReturnValue(res);
     const next = vi.fn();
-    requireRole(...allowed)({ auth: role ? { role } : undefined } as any, res, next);
+    const req = { auth: role ? { role } : undefined } as unknown as Request;
+    requireRole(...allowed)(req, res as unknown as Response, next);
     return { res, next };
   }
 

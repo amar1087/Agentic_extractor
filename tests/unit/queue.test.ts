@@ -1,3 +1,6 @@
+// tests/unit/queue.test.ts
+// PURPOSE: The in-process job queue: ordering, concurrency, resumes and recovery.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const runJob = vi.fn();
