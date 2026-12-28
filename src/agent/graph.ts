@@ -75,12 +75,12 @@ function instrument<T extends (state: AgentStateType) => Promise<any>>(node: str
 
 // ── Routing logic ─────────────────────────────────────────────────────────────
 
-function routeAfterParse(state: AgentStateType): string {
+export function routeAfterParse(state: AgentStateType): string {
   if (state.status === "PARSE_FAILED") return "HUMAN_REVIEW";
   return "EXTRACT";
 }
 
-function routeAfterValidate(state: AgentStateType): string {
+export function routeAfterValidate(state: AgentStateType): string {
   // No errors → proceed to vendor verification
   if (state.errors.length === 0) return "VERIFY";
 
@@ -91,7 +91,7 @@ function routeAfterValidate(state: AgentStateType): string {
   return "HUMAN_REVIEW";
 }
 
-function routeAfterVerify(state: AgentStateType): string {
+export function routeAfterVerify(state: AgentStateType): string {
   if (state.status === "DUPLICATE") return "REJECTED";
   if (state.status === "VENDOR_KNOWN") return "STORE";
   return "HUMAN_REVIEW";
