@@ -37,7 +37,9 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof ZodError) {
     return res.status(400).json({ error: "Invalid request", issues: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
   }
-  const status = err.status ?? (err.code === "P2025" ? 404 : 500);
+  // Multer upload errors (file too large, unexpected field) are the client's fault, not a 500
+  const multerStatus = err.name === "MulterError" ? (err.code === "LIMIT_FILE_SIZE" ? 413 : 400) : undefined;
+  const status = err.status ?? multerStatus ?? (err.code === "P2025" ? 404 : 500);
   if (status >= 500) console.error(err);
   res.status(status).json({ error: err.message ?? "Internal error" });
 });
