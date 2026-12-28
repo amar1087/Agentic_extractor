@@ -21,8 +21,8 @@ app.get("/mailbox/oauth/google/callback", async (req, res) => {
     const orgId = orgIdFromState(String(req.query.state ?? ""));
     await handleCallback(String(req.query.code ?? ""), orgId);
     res.redirect(`${config.appUrl}/settings?gmail=connected`);
-  } catch (err: any) {
-    res.redirect(`${config.appUrl}/settings?gmail=error&message=${encodeURIComponent(err.message)}`);
+  } catch (err) {
+    res.redirect(`${config.appUrl}/settings?gmail=error&message=${encodeURIComponent((err as Error).message)}`);
   }
 });
 
@@ -33,7 +33,10 @@ if (fs.existsSync(webDist)) {
   app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(webDist, "index.html")));
 }
 
-app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+// What route handlers throw: httpError() sets status, Prisma sets code
+type AppError = Error & { status?: number; code?: string };
+
+app.use((err: AppError, _req: Request, res: Response, _next: NextFunction) => {
   if (err instanceof ZodError) {
     return res.status(400).json({ error: "Invalid request", issues: err.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
   }
