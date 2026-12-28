@@ -1,3 +1,7 @@
+// tests/integration/reminders.test.ts
+// PURPOSE: The collections agent: choosing the reminder stage, drafting with
+// the LLM, delivery, and Remind now.
+
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../../src/config.js";
@@ -94,7 +98,7 @@ describe("collections agent: drafting and delivery", () => {
     expect(prompt).toContain("$1,234.56");
     expect(prompt).toContain("20 days overdue");
     expect(prompt).toContain("urgent");
-    expect(llm.requests[0].body.options.temperature).toBe(0.4);
+    expect(llm.requests[0].body.options?.temperature).toBe(0.4);
   });
 
   it("falls back to a template when the model is down", async () => {
