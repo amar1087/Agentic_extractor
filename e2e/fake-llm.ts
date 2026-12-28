@@ -28,7 +28,7 @@ export function extractFromText(text: string) {
 export async function startE2ELLM() {
   const llm = await startFakeLLM();
   llm.setDefault((req) => {
-    const prompt: string = req.body.messages.find((m: any) => m.role === "user").content;
+    const prompt = String(req.body.messages?.find((m) => m.role === "user")?.content ?? "");
     const content = /payment reminder/i.test(prompt)
       ? { subject: "Reminder: invoice payment", body: "Hi team,\n\nThis invoice needs paying.\n\n— Agentic Extractor" }
       : extractFromText(prompt.split("INVOICE:").pop()!);

@@ -1,3 +1,6 @@
+// e2e/roles.spec.ts
+// PURPOSE: What each role sees and can do in the dashboard.
+
 import { expect, test } from "@playwright/test";
 import { USERS } from "./env.js";
 import { invoiceDoc, nav, pasteInvoice, signIn } from "./helpers.js";

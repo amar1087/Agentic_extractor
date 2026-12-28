@@ -1,3 +1,6 @@
+// e2e/invoice-flow.spec.ts
+// PURPOSE: An invoice from paste to ledger in the browser, including human review.
+
 // The core journey: invoices go through the agent chain, exceptions land in the
 // review queue, a human decides, and approved invoices reach Payables.
 

@@ -1,3 +1,6 @@
+// e2e/users.spec.ts
+// PURPOSE: Managing users from the Users screen as an admin.
+
 import { expect, test } from "@playwright/test";
 import { nav, signIn } from "./helpers.js";
 

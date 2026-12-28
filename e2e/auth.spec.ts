@@ -1,3 +1,6 @@
+// e2e/auth.spec.ts
+// PURPOSE: Sign-in, sign-out and session handling in the real dashboard.
+
 import { expect, test } from "@playwright/test";
 import { USERS } from "./env.js";
 import { signIn } from "./helpers.js";
