@@ -15,7 +15,7 @@ import type { AgentStateType } from "../../src/agent/state.js";
 import { config } from "../../src/config.js";
 import { FakeLLM, startFakeLLM } from "../helpers/fake-llm.js";
 import { isoDay, makeInvoice } from "../helpers/invoice.js";
-import { makePdf } from "../helpers/pdf.js";
+import { makePdf, makePdfPages } from "../helpers/pdf.js";
 
 const state = (over: Partial<AgentStateType> = {}): AgentStateType => ({
   jobId: "job-1", orgId: "org-1", sourceType: "EMAIL_TEXT",
@@ -92,6 +92,13 @@ describe("PARSE node", () => {
     expect(out.text).toContain("INV-PDF-1");
     expect(out.text).toContain("Grand Total: 1375.00");
     expect(out.note).toMatch(/characters of PDF$/);
+  });
+
+  it("keeps text from separate pages apart", async () => {
+    const file = path.join(tmp, "two-pages.pdf");
+    await fs.writeFile(file, makePdfPages([["Invoice Number: INV-77"], ["Grand Total: 1375.00"]]));
+    const out = await parseNode(state({ sourceType: "EMAIL_PDF", filePath: file }));
+    expect(out.text).toMatch(/INV-77\s*\n\s*Grand Total/);
   });
 
   it("explains that a scanned PDF (no text layer) isn't supported", async () => {
@@ -238,7 +245,11 @@ describe("REJECTED node", () => {
     expect(await rejectedNode(state({ status: "DUPLICATE", note: null }))).toEqual({ status: "DUPLICATE", note: "Duplicate — skipped" });
   });
 
-  it("marks everything else REJECTED and keeps the reviewer's note", async () => {
-    expect(await rejectedNode(state({ status: "REJECTED", note: "Rejected by a@b.c" }))).toEqual({ status: "REJECTED", note: "Rejected by a@b.c" });
+  it.each(["AWAITING_REVIEW", "VALIDATION_FAILED", "REJECTED"])("turns %s into REJECTED and keeps the reviewer's note", async (status) => {
+    expect(await rejectedNode(state({ status, note: "Rejected by a@b.c" }))).toEqual({ status: "REJECTED", note: "Rejected by a@b.c" });
+  });
+
+  it("falls back to a plain note when the reviewer gave none", async () => {
+    expect(await rejectedNode(state({ status: "AWAITING_REVIEW", note: null }))).toEqual({ status: "REJECTED", note: "Rejected" });
   });
 });
