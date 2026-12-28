@@ -20,6 +20,7 @@
     "test:integration": "vitest run --project integration",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
     "typecheck:tests": "tsc -p tsconfig.test.json"
   },
   "keywords": [],
@@ -59,6 +60,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.0.0",
     "@types/nodemailer": "^8.0.2",

@@ -26,13 +26,17 @@ pnpm seed                         # idempotent: demo org, admin user, vendor whi
 pnpm dev                          # API :3000 + UI :5173
 pnpm typecheck                    # API type check; run after every backend change
 pnpm --dir web build              # UI type check + build; run after every web/ change
+pnpm test                         # Vitest unit + integration (needs Postgres; no Ollama)
+pnpm test:e2e                     # Playwright dashboard journeys (needs Postgres)
 pnpm test:graph                   # end-to-end graph smoke test (needs DB + Ollama)
 pnpm build                        # full production build (API + web)
 ```
 
-There is no unit-test suite or linter yet. **Your verification is `pnpm typecheck`,
-the `web` build, and (for agent/LLM changes) `pnpm test:graph`.** If Ollama or
-Postgres isn't running, say so; don't report a check as passed when you skipped it.
+There is no linter yet. **Your verification is `pnpm typecheck`, `pnpm test`, the `web`
+build, and `pnpm test:e2e` for UI changes.** Add or update tests with every behaviour
+change; see `tests/README.md` for the layout and helpers. Tests use a fake LLM, so use
+`pnpm test:graph` only to check a real model. If Postgres isn't running, say so; don't
+report a check as passed when you skipped it.
 
 ## Layout
 

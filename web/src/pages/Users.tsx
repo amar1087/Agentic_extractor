@@ -108,16 +108,16 @@ export function UsersPage({ meId }: { meId: string }) {
         <form onSubmit={add} className="card h-fit">
           <CardHeader title="Add user" subtitle="Share the email and password with them yourself" />
           <div className="space-y-3 p-5">
-            <div><label className="label">Name</label><input className="input" value={form.name} onChange={set("name")} required /></div>
-            <div><label className="label">Email</label><input type="email" className="input" value={form.email} onChange={set("email")} required /></div>
+            <div><label className="label" htmlFor="new-user-name">Name</label><input id="new-user-name" className="input" value={form.name} onChange={set("name")} required /></div>
+            <div><label className="label" htmlFor="new-user-email">Email</label><input id="new-user-email" type="email" className="input" value={form.email} onChange={set("email")} required /></div>
             <div>
-              <label className="label">Role</label>
-              <select className="input" value={form.role} onChange={set("role")}>
+              <label className="label" htmlFor="new-user-role">Role</label>
+              <select id="new-user-role" className="input" value={form.role} onChange={set("role")}>
                 {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
               <p className="mt-1 text-xs text-muted">{ROLES.find((r) => r.value === form.role)?.help}</p>
             </div>
-            <div><label className="label">Password</label><input type="text" autoComplete="new-password" className="input font-mono" minLength={10} value={form.password} onChange={set("password")} required /><p className="mt-1 text-xs text-muted">At least 10 characters.</p></div>
+            <div><label className="label" htmlFor="new-user-password">Password</label><input id="new-user-password" type="text" autoComplete="new-password" className="input font-mono" minLength={10} value={form.password} onChange={set("password")} required /><p className="mt-1 text-xs text-muted">At least 10 characters.</p></div>
             <button className="btn btn-primary w-full justify-center" disabled={busy}>{busy ? <Spinner className="text-white" /> : <Plus className="h-4 w-4" />} Add user</button>
           </div>
         </form>
