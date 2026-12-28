@@ -1,3 +1,6 @@
+// tests/unit/money.test.ts
+// PURPOSE: Cents conversion and money formatting, the base of every total check.
+
 import { describe, expect, it } from "vitest";
 import { formatMoney, fromCents, toCents } from "../../src/lib/money.js";
 

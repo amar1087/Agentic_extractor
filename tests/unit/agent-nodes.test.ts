@@ -1,3 +1,7 @@
+// tests/unit/agent-nodes.test.ts
+// PURPOSE: Each agent node on its own (PARSE, EXTRACT, VALIDATE, REJECTED) plus the
+// graph routing functions, with the fake LLM and no database.
+
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
@@ -165,7 +169,7 @@ describe("EXTRACT node", () => {
   });
 
   it("reports schema problems as errors for the next attempt", async () => {
-    const bad: any = makeInvoice();
+    const bad = makeInvoice();
     bad.items = [];
     bad.invoiceMeta.issueDate = "06/15/2026";
     llm.reply(bad);
@@ -198,7 +202,7 @@ describe("EXTRACT node", () => {
     await extractNode(state({ sourceType: "EMAIL_IMAGE", filePath: file }));
     const body = llm.requests[0].body;
     expect(body.model).toBe(config.llm.visionModel);
-    expect(body.messages[1].images).toEqual([Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64")]);
+    expect(body.messages?.[1]?.images).toEqual([Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64")]);
     expect(llm.prompt(0)).toContain("(see attached image)");
   });
 });
