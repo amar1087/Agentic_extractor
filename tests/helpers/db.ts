@@ -25,7 +25,10 @@ export async function resetDb() {
   const list = tables.map((t) => `${ident(t.schemaname)}.${ident(t.tablename)}`).join(", ");
   await prisma.$executeRawUnsafe(`TRUNCATE ${list} CASCADE`);
   // Files stored by earlier ingests belong to the rows just wiped
-  if (/[\\/]storage-(test|e2e)$/.test(config.storageDir)) await fs.rm(config.storageDir, { recursive: true, force: true });
+  if (/[\\/]storage-(test|e2e)$/.test(config.storageDir)) {
+    await fs.rm(config.storageDir, { recursive: true, force: true });
+    await fs.mkdir(config.storageDir, { recursive: true });
+  }
 }
 
 export async function createOrg(name = "Test Org") {
@@ -83,6 +86,14 @@ export async function createLedgerInvoice(orgId: string, data: Partial<{
   });
 }
 
+// Rows made back to back can share a millisecond, and lists sort by createdAt;
+// hand out strictly increasing times so "newest first" assertions are stable
+let lastCreatedAt = 0;
+function nextCreatedAt() {
+  lastCreatedAt = Math.max(Date.now(), lastCreatedAt + 1);
+  return new Date(lastCreatedAt);
+}
+
 export async function createJob(orgId: string, data: Partial<{ status: string; filePath: string; sourceType: string; mimeType: string }> = {}) {
   return prisma.ingestionJob.create({
     data: {
@@ -94,6 +105,7 @@ export async function createJob(orgId: string, data: Partial<{ status: string; f
       contentHash: crypto.randomUUID(),
       fileName: "test.txt",
       status: data.status ?? "QUEUED",
+      createdAt: nextCreatedAt(),
     },
   });
 }
@@ -109,6 +121,7 @@ export async function createCheckpoint(orgId: string, jobId: string, data: Parti
       reason: data.reason ?? "UNKNOWN_VENDOR",
       expiresAt: data.expiresAt ?? new Date(Date.now() + 72 * 3_600_000),
       resolvedAt: data.resolvedAt ?? null,
+      createdAt: nextCreatedAt(),
     },
   });
 }
