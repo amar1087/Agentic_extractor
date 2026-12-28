@@ -10,7 +10,17 @@ export interface RecordedRequest {
   method: string;
   path: string;
   headers: http.IncomingHttpHeaders;
-  body: any;
+  body: RecordedBody;
+}
+
+/** The JSON body of a recorded request: chat fields when it's an LLM call, anything for webhooks. */
+export interface RecordedBody {
+  model?: string;
+  messages?: { role: string; content: unknown; images?: string[] }[]; // content is parts[] for OpenAI vision
+  options?: { temperature?: number; num_ctx?: number; [key: string]: unknown };
+  format?: unknown;
+  think?: unknown;
+  [key: string]: unknown;
 }
 
 export interface FakeResponse {
@@ -80,7 +90,7 @@ export async function startFakeLLM(opts: { models?: string[] } = {}) {
     },
     /** Prompt text of the n-th chat request (user message). */
     prompt(n: number) {
-      return requests[n]?.body?.messages?.find((m: any) => m.role === "user")?.content as string;
+      return requests[n]?.body.messages?.find((m) => m.role === "user")?.content as string;
     },
     close() {
       return new Promise<void>((resolve) => server.close(() => resolve()));

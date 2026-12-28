@@ -1,3 +1,7 @@
+// tests/integration/tenancy.test.ts
+// PURPOSE: Tenant isolation: one org can never read or change another org's
+// data, including over the live event stream.
+
 // Multi-tenancy: every query is scoped by the org in the verified JWT. A user in
 // org B must not read or change anything in org A, even with A's ids.
 

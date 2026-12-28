@@ -1,3 +1,6 @@
+// tests/integration/gmail-mailer.test.ts
+// PURPOSE: Gmail sync and OAuth, and the mailer fallbacks, with Google mocked.
+
 // Gmail intake (sync), OAuth state handling and the outbound mailer's fallbacks.
 // Google is never called: gmailForOrg is replaced by an in-memory mailbox.
 
@@ -24,34 +27,36 @@ vi.mock("nodemailer", () => ({ default: { createTransport: vi.fn(() => ({ sendMa
 
 const b64url = (s: string | Buffer) => Buffer.from(s).toString("base64url");
 
+type Gmail = NonNullable<Awaited<ReturnType<typeof gmailForOrg>>>["gmail"];
+type SendRequest = { userId: string; requestBody: { raw: string } };
 type FakeMessage = { id: string; subject: string; from?: string; body?: string; attachments?: { filename: string; mimeType: string; data: Buffer }[] };
 
-function fakeGmail(messages: FakeMessage[], opts: { failWith?: any } = {}) {
-  const sent: any[] = [];
+function fakeGmail(messages: FakeMessage[], opts: { failWith?: unknown } = {}) {
+  const sent: SendRequest[] = [];
   const queries: string[] = [];
   const gmail = {
     users: {
       messages: {
-        list: vi.fn(async ({ q }: any) => {
+        list: vi.fn(async ({ q }: { q: string }) => {
           queries.push(q);
           if (opts.failWith) throw opts.failWith;
           return { data: { messages: messages.map((m) => ({ id: m.id })) } };
         }),
-        get: vi.fn(async ({ id }: any) => {
+        get: vi.fn(async ({ id }: { id: string }) => {
           const m = messages.find((x) => x.id === id)!;
-          const parts: any[] = [];
+          const parts: object[] = [];
           if (m.body) parts.push({ partId: "0", mimeType: "text/plain", body: { data: b64url(m.body) } });
           (m.attachments ?? []).forEach((a, i) => parts.push({ partId: String(i + 1), filename: a.filename, mimeType: a.mimeType, body: { attachmentId: `${m.id}-att-${i}` } }));
           return { data: { id: m.id, payload: { mimeType: "multipart/mixed", headers: [{ name: "Subject", value: m.subject }, { name: "From", value: m.from ?? "billing@vendor.test" }], parts } } };
         }),
         attachments: {
-          get: vi.fn(async ({ messageId, id }: any) => {
+          get: vi.fn(async ({ messageId, id }: { messageId: string; id: string }) => {
             const m = messages.find((x) => x.id === messageId)!;
             const idx = Number(id.split("-att-")[1]);
             return { data: { data: b64url(m.attachments![idx].data) } };
           }),
         },
-        send: vi.fn(async (req: any) => sent.push(req)),
+        send: vi.fn(async (req: SendRequest) => sent.push(req)),
       },
     },
   };
@@ -105,7 +110,7 @@ describe("Gmail sync: importing invoices", () => {
       { id: "m3", subject: "Lunch on Friday?", body: "Not an invoice" },
       { id: "m4", subject: "Invoice docs", attachments: [{ filename: "terms.zip", mimeType: "application/zip", data: Buffer.from("zip") }] },
     ]);
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
 
     expect(await syncGmail(orgId)).toEqual({ imported: 3, skipped: 0, scanned: 4, connected: true });
 
@@ -123,7 +128,7 @@ describe("Gmail sync: importing invoices", () => {
   it("re-syncing the same messages skips them (content-hash idempotency)", async () => {
     const conn = await connect();
     const box = fakeGmail([{ id: "m1", subject: "Invoice 7", body: "INVOICE seven, total 70.00" }]);
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
     await syncGmail(orgId);
     expect(await syncGmail(orgId)).toMatchObject({ imported: 0, skipped: 1 });
   });
@@ -132,7 +137,7 @@ describe("Gmail sync: importing invoices", () => {
     const last = new Date("2026-06-01T12:00:00Z");
     const conn = await connect({ lastSyncedAt: last });
     const box = fakeGmail([]);
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
     await syncGmail(orgId);
     expect(box.queries[0]).toContain(`after:${last.getTime() / 1000 - 3600}`);
     expect(box.queries[0]).toMatch(/subject:\(invoice OR bill/);
@@ -141,7 +146,7 @@ describe("Gmail sync: importing invoices", () => {
   it("marks the mailbox for re-auth when Google says the token is revoked", async () => {
     const conn = await connect();
     const box = fakeGmail([], { failWith: Object.assign(new Error("invalid_grant"), { code: 400 }) });
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
     expect(await syncGmail(orgId)).toMatchObject({ connected: false, reason: "needs_reauth" });
     expect((await prisma.mailboxConnection.findUniqueOrThrow({ where: { orgId } })).status).toBe("NEEDS_REAUTH");
   });
@@ -149,7 +154,7 @@ describe("Gmail sync: importing invoices", () => {
   it("rethrows other Gmail errors", async () => {
     const conn = await connect();
     const box = fakeGmail([], { failWith: Object.assign(new Error("quota exceeded"), { code: 429 }) });
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
     await expect(syncGmail(orgId)).rejects.toThrow("quota exceeded");
   });
 
@@ -160,7 +165,7 @@ describe("Gmail sync: importing invoices", () => {
     const good = fakeGmail([{ id: "g1", subject: "Invoice 9", body: "INVOICE nine, total 9.00" }]);
     vi.mocked(gmailForOrg).mockImplementation(async (id) => {
       if (id === other.id) throw new Error("boom");
-      return { gmail: good.gmail as any, conn };
+      return { gmail: good.gmail as unknown as Gmail, conn };
     });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     await syncAllMailboxes();
@@ -208,7 +213,7 @@ describe("mailer fallbacks", () => {
   it("Gmail first when the connected mailbox granted gmail.send, with a UTF-8 subject", async () => {
     const conn = await connect({ canSend: true });
     const box = fakeGmail([]);
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
     config.smtp.host = "smtp.test";
     expect(await sendMail(orgId, mail)).toEqual({ channel: "GMAIL", status: "SENT" });
     const raw = Buffer.from(box.sent[0].requestBody.raw, "base64url").toString();
@@ -219,7 +224,7 @@ describe("mailer fallbacks", () => {
 
   it("skips a read-only Gmail connection", async () => {
     const conn = await connect({ canSend: false });
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: fakeGmail([]).gmail as any, conn });
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: fakeGmail([]).gmail as unknown as Gmail, conn });
     expect(await activeChannel(orgId)).toBe("PREVIEW");
   });
 

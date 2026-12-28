@@ -1,3 +1,7 @@
+// tests/integration/permissions.test.ts
+// PURPOSE: The role matrix: what reviewers (demo testers) and viewers may and
+// may not do; admins are covered by every other suite.
+
 // Role matrix for every /api route: admin manages everything; reviewer (the demo
 // tester login) can upload, review, mark paid and send reminders but can't see or
 // edit users, settings, vendors or the mailbox; viewer is read-only.

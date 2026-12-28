@@ -1,3 +1,7 @@
+// tests/integration/api-misc.test.ts
+// PURPOSE: The remaining dashboard APIs (jobs, payables, vendors, settings,
+// reminders, mailbox, stats) against a real database.
+
 // Jobs, payables, vendors, settings, reminders page, mailbox and dashboard stats
 import fs from "fs/promises";
 import path from "path";
@@ -23,10 +27,10 @@ describe("jobs (agent runs)", () => {
     const a = await createJob(ctx.org.id, { status: "COMPLETE" });
     const b = await createJob(ctx.org.id, { status: "FAILED" });
     const all = await request(app).get("/api/jobs").set(ctx.as.viewer);
-    expect(all.body.map((j: any) => j.id)).toEqual([b.id, a.id]);
+    expect(all.body.map((j: { id: unknown }) => j.id)).toEqual([b.id, a.id]);
     expect(all.body[0]).not.toHaveProperty("filePath");
     const failed = await request(app).get("/api/jobs?status=FAILED").set(ctx.as.viewer);
-    expect(failed.body.map((j: any) => j.id)).toEqual([b.id]);
+    expect(failed.body.map((j: { id: unknown }) => j.id)).toEqual([b.id]);
   });
 
   it("shows one job with its events, checkpoint and a text preview, hiding the file path", async () => {
@@ -73,18 +77,18 @@ describe("payables (invoices)", () => {
     const overdue = await createLedgerInvoice(ctx.org.id, { vendorName: "Globex Logistics", invoiceRef: "GLX-1", dueDate: new Date(Date.now() - 9 * DAY) });
     const later = await createLedgerInvoice(ctx.org.id, { vendorName: "Northwind", invoiceRef: "NW-7", dueDate: new Date(Date.now() + 5 * DAY) });
     const res = await request(app).get("/api/invoices").set(ctx.as.viewer);
-    expect(res.body.map((i: any) => i.id)).toEqual([overdue.id, later.id]);
+    expect(res.body.map((i: { id: unknown }) => i.id)).toEqual([overdue.id, later.id]);
     expect(res.body[0]).toMatchObject({ daysFromDue: 9, isOverdue: true });
     expect(res.body[1]).toMatchObject({ daysFromDue: -5, isOverdue: false });
 
-    expect((await request(app).get("/api/invoices?q=globex").set(ctx.as.viewer)).body.map((i: any) => i.id)).toEqual([overdue.id]);
-    expect((await request(app).get("/api/invoices?q=nw-").set(ctx.as.viewer)).body.map((i: any) => i.id)).toEqual([later.id]);
+    expect((await request(app).get("/api/invoices?q=globex").set(ctx.as.viewer)).body.map((i: { id: unknown }) => i.id)).toEqual([overdue.id]);
+    expect((await request(app).get("/api/invoices?q=nw-").set(ctx.as.viewer)).body.map((i: { id: unknown }) => i.id)).toEqual([later.id]);
   });
 
   it("filters by payment status", async () => {
     const paid = await createLedgerInvoice(ctx.org.id, { paymentStatus: "PAID" });
     await createLedgerInvoice(ctx.org.id);
-    expect((await request(app).get("/api/invoices?payment=PAID").set(ctx.as.viewer)).body.map((i: any) => i.id)).toEqual([paid.id]);
+    expect((await request(app).get("/api/invoices?payment=PAID").set(ctx.as.viewer)).body.map((i: { id: unknown }) => i.id)).toEqual([paid.id]);
   });
 
   it("marks an invoice paid and unpaid; a paid invoice is never overdue", async () => {
@@ -158,7 +162,7 @@ describe("reminders page", () => {
 
     const res = await request(app).get("/api/reminders").set(ctx.as.viewer);
     expect(res.body).toMatchObject({ channel: "PREVIEW", enabled: true, offsets: [-3, 0, 7] });
-    const byRef = Object.fromEntries(res.body.schedule.map((s: any) => [s.invoiceRef, s]));
+    const byRef = Object.fromEntries(res.body.schedule.map((s: { invoiceRef: string }) => [s.invoiceRef, s]));
     expect(byRef["DUE-TODAY"]).toMatchObject({ invoiceId: dueToday.id, offsetDays: 0, readyNow: true });
     expect(byRef["IN-TEN"]).toMatchObject({ invoiceId: inTen.id, offsetDays: -3, readyNow: false });
     expect(byRef.OLD).toBeUndefined(); // final stage already sent
@@ -208,7 +212,7 @@ describe("dashboard stats", () => {
       currency: "USD", outstandingCents: 7000, openCount: 3, otherCurrencies: ["EUR"],
       overdueCents: 6000, overdueCount: 2, dueSoonCents: 1000, dueSoonCount: 1,
     });
-    expect(body.aging.map((a: any) => a.cents)).toEqual([1000, 2000, 0, 0, 4000]);
+    expect(body.aging.map((a: { cents: unknown }) => a.cents)).toEqual([1000, 2000, 0, 0, 4000]);
     expect(body.metrics.successRate).toBeCloseTo(2 / 3);
     expect(body.throughput).toHaveLength(14);
     expect(body.throughput.at(-1)).toMatchObject({ complete: 2, review: 1, failed: 1 });
