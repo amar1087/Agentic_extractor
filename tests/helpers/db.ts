@@ -3,7 +3,9 @@
 // LangGraph checkpoints), create orgs and users, and mint session tokens.
 
 import crypto from "crypto";
+import fs from "fs/promises";
 import { hashPassword, issueToken, Role } from "../../src/auth/session.js";
+import { config } from "../../src/config.js";
 import { prisma } from "../../src/db/client.js";
 import { assertTestDatabase } from "./global-db.js";
 
@@ -19,8 +21,11 @@ export async function resetDb() {
     SELECT schemaname, tablename FROM pg_tables
     WHERE schemaname IN ('public', 'langgraph') AND tablename <> '_prisma_migrations'`;
   if (tables.length === 0) return;
-  const list = tables.map((t) => `"${t.schemaname}"."${t.tablename}"`).join(", ");
+  const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
+  const list = tables.map((t) => `${ident(t.schemaname)}.${ident(t.tablename)}`).join(", ");
   await prisma.$executeRawUnsafe(`TRUNCATE ${list} CASCADE`);
+  // Files stored by earlier ingests belong to the rows just wiped
+  if (/[\\/]storage-(test|e2e)$/.test(config.storageDir)) await fs.rm(config.storageDir, { recursive: true, force: true });
 }
 
 export async function createOrg(name = "Test Org") {
