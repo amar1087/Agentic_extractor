@@ -5,7 +5,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../../src/server/app.js";
 import { verifyPassword } from "../../src/auth/session.js";
-import { cookie, createOrgWithRoles, createUser, PASSWORD, prisma, resetDb } from "../helpers/db.js";
+import { cookie, createOrg, createOrgWithRoles, createUser, PASSWORD, prisma, resetDb } from "../helpers/db.js";
 
 vi.mock("../../src/queue/queue.js", () => ({ enqueueJob: vi.fn(), enqueueResume: vi.fn(), queueDepth: () => ({ pending: 0, active: 0 }), recoverJobs: vi.fn() }));
 
@@ -35,8 +35,12 @@ describe("Users screen (admin only)", () => {
       expect(login.status).toBe(200);
     });
 
-    it("rejects a duplicate email (case-insensitive), even from another org", async () => {
-      const res = await request(app).post("/api/users").set(asAdmin()).send({ email: ctx.viewer.email.toUpperCase(), name: "Dup", role: "viewer", password: "long-enough-pw" });
+    it.each([
+      ["in the same org", () => Promise.resolve(ctx.viewer.email)],
+      ["in another org", async () => (await createUser((await createOrg("Other Org")).id, "viewer")).email],
+    ])("rejects a duplicate email (case-insensitive) %s", async (_label, existingEmail) => {
+      const email = (await existingEmail()).toUpperCase();
+      const res = await request(app).post("/api/users").set(asAdmin()).send({ email, name: "Dup", role: "viewer", password: "long-enough-pw" });
       expect(res.status).toBe(409);
       expect(res.body.error).toBe("A user with that email already exists");
     });

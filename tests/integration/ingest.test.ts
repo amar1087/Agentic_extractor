@@ -100,7 +100,7 @@ describe("POST /api/ingest", () => {
   });
 
   it("limits uploads per user per hour (INGEST_LIMIT_PER_HOUR)", async () => {
-    const limit = Number(process.env.INGEST_LIMIT_PER_HOUR);
+    const limit = Number(process.env.INGEST_LIMIT_PER_HOUR ?? 30); // same default as the server
     const uploader = cookie(await createUser(ctx.org.id, "reviewer"));
     for (let i = 0; i < limit; i++) {
       expect((await request(app).post("/api/ingest").set(uploader).send({ text: unique("limit") })).status).toBe(201);
@@ -123,13 +123,27 @@ describe("ingestDocument (Gmail and API entry point)", () => {
   });
 
   it("returns the existing job if a concurrent insert wins the race", async () => {
+    // Hold both lookups until each has run, so both callers miss and both insert
+    const findUnique = prisma.ingestionJob.findUnique.bind(prisma.ingestionJob);
+    let looked = 0;
+    let release!: () => void;
+    const bothLooked = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi.spyOn(prisma.ingestionJob, "findUnique").mockImplementation(((args: Parameters<typeof findUnique>[0]) =>
+      findUnique(args).then(async (row) => {
+        if (++looked === 2) release();
+        await bothLooked;
+        return row;
+      })) as unknown as typeof findUnique);
     const text = unique("race");
     const [a, b] = await Promise.all([
       ingestDocument({ orgId: ctx.org.id, source: "UPLOAD", content: text }),
       ingestDocument({ orgId: ctx.org.id, source: "UPLOAD", content: text }),
     ]);
+    spy.mockRestore();
+    expect(looked).toBe(2);
     expect(a.job.id).toBe(b.job.id);
     expect([a.duplicate, b.duplicate].filter(Boolean)).toHaveLength(1);
+    expect(await prisma.ingestionJob.count({ where: { orgId: ctx.org.id, contentHash: a.job.contentHash } })).toBe(1);
   });
 });
 
@@ -152,6 +166,7 @@ describe("sample invoices", () => {
   it("POST /api/samples/:id/ingest queues the sample (without its header lines)", async () => {
     const res = await request(app).post("/api/samples/2-globex-overdue.txt/ingest").set(ctx.as.reviewer);
     expect([200, 201]).toContain(res.status);
+    expect(enqueueJob).toHaveBeenCalledWith(res.body.job.id);
     const text = await fs.readFile(res.body.job.filePath, "utf-8");
     expect(text).not.toMatch(/^#/);
     expect(text).not.toContain("{{DATE");

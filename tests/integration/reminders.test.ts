@@ -158,9 +158,12 @@ describe("Remind now", () => {
     expect((await request(app).post("/api/invoices/missing/remind").set(ctx.as.reviewer)).status).toBe(404);
   });
 
-  it("POST /api/reminders/run runs the agent for the caller's org", async () => {
-    await createLedgerInvoice(ctx.org.id, { dueDate: new Date() });
+  it("POST /api/reminders/run runs the agent for the caller's org only", async () => {
+    const mine = await createLedgerInvoice(ctx.org.id, { dueDate: new Date() });
+    const other = await createOrgWithRoles("Other Org");
+    const theirs = await createLedgerInvoice(other.org.id, { dueDate: new Date() });
     const res = await request(app).post("/api/reminders/run").set(ctx.as.reviewer);
-    expect(res.body.sent).toHaveLength(1);
+    expect(res.body.sent.map((r: { invoiceId: string }) => r.invoiceId)).toEqual([mine.id]);
+    expect(await prisma.reminder.count({ where: { invoiceId: theirs.id } })).toBe(0);
   });
 });

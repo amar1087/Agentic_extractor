@@ -7,6 +7,7 @@ import jwt, { type JwtPayload } from "jsonwebtoken";
 import { describe, expect, it, vi } from "vitest";
 import { hashPassword, issueToken, requireRole, verifyPassword } from "../../src/auth/session.js";
 import { decrypt, encrypt } from "../../src/auth/crypto.js";
+import { config } from "../../src/config.js";
 
 describe("password hashing (scrypt)", () => {
   it("verifies the right password and rejects a wrong one", () => {
@@ -33,7 +34,7 @@ describe("password hashing (scrypt)", () => {
 describe("issueToken", () => {
   it("signs the claims with an 8-hour expiry", () => {
     const claims = { sub: "u1", orgId: "o1", role: "reviewer" as const, email: "r@x.test", name: "R" };
-    const decoded = jwt.verify(issueToken(claims), process.env.JWT_SECRET!) as JwtPayload;
+    const decoded = jwt.verify(issueToken(claims), config.jwtSecret) as JwtPayload;
     expect(decoded).toMatchObject(claims);
     expect(decoded.exp! - decoded.iat!).toBe(8 * 3600);
   });

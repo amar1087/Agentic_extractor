@@ -8,13 +8,14 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resumeJob, runJob } from "../../src/agent/graph.js";
 import type { AgentStateType, ReviewDecision } from "../../src/agent/state.js";
 import { config } from "../../src/config.js";
 import { createOrg, prisma, resetDb } from "../helpers/db.js";
 import { FakeLLM, startFakeLLM } from "../helpers/fake-llm.js";
 import { invoiceText, makeInvoice } from "../helpers/invoice.js";
+import { makePdf } from "../helpers/pdf.js";
 
 /** What hitlNode saves on the checkpoint row. */
 type Snapshot = { extracted: unknown; errors: string[]; retryCount: number };
@@ -36,11 +37,18 @@ beforeEach(async () => {
   await prisma.vendorWhitelist.create({ data: { orgId, vendorName: "Acme Corporation", approvedBy: "seed" } });
 });
 
-async function newJob(text: string) {
-  const filePath = path.join(config.storageDir, `${crypto.randomUUID()}.txt`);
-  await fs.writeFile(filePath, text);
+const KINDS = {
+  EMAIL_TEXT: { ext: "txt", mimeType: "text/plain" },
+  EMAIL_PDF: { ext: "pdf", mimeType: "application/pdf" },
+  EMAIL_IMAGE: { ext: "png", mimeType: "image/png" },
+} as const;
+
+async function newJob(content: string | Buffer, sourceType: keyof typeof KINDS = "EMAIL_TEXT") {
+  const { ext, mimeType } = KINDS[sourceType];
+  const filePath = path.join(config.storageDir, `${crypto.randomUUID()}.${ext}`);
+  await fs.writeFile(filePath, content);
   return prisma.ingestionJob.create({
-    data: { orgId, source: "UPLOAD", sourceType: "EMAIL_TEXT", filePath, mimeType: "text/plain", contentHash: crypto.randomUUID(), fileName: "t.txt" },
+    data: { orgId, source: "UPLOAD", sourceType, filePath, mimeType, contentHash: crypto.randomUUID(), fileName: `t.${ext}` },
   });
 }
 
@@ -72,6 +80,28 @@ describe("happy path", () => {
     expect(row.dueDate?.toISOString().slice(0, 10)).toBe(inv.invoiceMeta.dueDate);
     expect(await timeline(j.id)).toEqual(["PARSE:PASS", "EXTRACT:PASS", "VALIDATE:PASS", "VERIFY:PASS", "STORE:PASS"]);
     expect(llm.requests).toHaveLength(1);
+  });
+
+  it("reads a PDF attachment's text layer and stores it", async () => {
+    const inv = makeInvoice();
+    const j = await newJob(makePdf(invoiceText(inv).split("\n")), "EMAIL_PDF");
+    llm.reply(inv);
+    const { state } = await runJob(j.id);
+    expect(state.status).toBe("COMPLETED");
+    expect(llm.prompt(0)).toContain(inv.invoiceMeta.invoiceId);
+    expect(await timeline(j.id)).toEqual(["PARSE:PASS", "EXTRACT:PASS", "VALIDATE:PASS", "VERIFY:PASS", "STORE:PASS"]);
+  });
+
+  it("sends an image attachment to the vision model and stores it", async () => {
+    const inv = makeInvoice();
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const j = await newJob(png, "EMAIL_IMAGE");
+    llm.reply(inv);
+    const { state } = await runJob(j.id);
+    expect(state.status).toBe("COMPLETED");
+    expect(llm.requests[0].body.model).toBe(config.llm.visionModel);
+    expect(llm.requests[0].body.messages?.[1]?.images).toEqual([png.toString("base64")]);
+    expect((await ledger())[0]).toMatchObject({ sourceType: "EMAIL_IMAGE", invoiceRef: inv.invoiceMeta.invoiceId });
   });
 
   it("stores the vendor under the whitelist's spelling", async () => {
@@ -195,6 +225,8 @@ describe("human review decisions", () => {
     const { state } = await resumeJob(j.id, decision("APPROVE"));
     expect(state.status).toBe("DUPLICATE");
     expect(await job(j.id)).toMatchObject({ status: "DUPLICATE" });
+    // caught by VERIFY's check, not by STORE's unique key
+    expect((await timeline(j.id)).slice(-3)).toEqual(["HUMAN_REVIEW:APPROVE", "VERIFY:SKIP", "REJECTED:SKIP"]);
   });
 
   it("REJECT ends the run without touching the ledger", async () => {
@@ -265,16 +297,19 @@ describe("unknown vendors", () => {
 
   it("notify reviewers by webhook with a link to the review", async () => {
     const hook = await startFakeLLM();
-    hook.setDefault(() => ({ body: { ok: true } }));
-    await prisma.tenantConfig.update({ where: { orgId }, data: { reviewWebhookUrl: `${hook.url}/hook` } });
-    const inv = stranger();
-    const j = await newJob(invoiceText(inv));
-    llm.reply(inv);
-    await runJob(j.id);
-    expect(hook.requests).toHaveLength(1);
-    expect(hook.requests[0]).toMatchObject({ path: "/hook", body: { orgId, jobId: j.id, reason: "UNKNOWN_VENDOR", reviewUrl: `http://app.test/review/${j.id}` } });
-    expect(hook.requests[0].body.message).toMatch(/unknown vendor requires approval/);
-    await hook.close();
+    try {
+      hook.setDefault(() => ({ body: { ok: true } }));
+      await prisma.tenantConfig.update({ where: { orgId }, data: { reviewWebhookUrl: `${hook.url}/hook` } });
+      const inv = stranger();
+      const j = await newJob(invoiceText(inv));
+      llm.reply(inv);
+      await runJob(j.id);
+      expect(hook.requests).toHaveLength(1);
+      expect(hook.requests[0]).toMatchObject({ path: "/hook", body: { orgId, jobId: j.id, reason: "UNKNOWN_VENDOR", reviewUrl: `http://app.test/review/${j.id}` } });
+      expect(hook.requests[0].body.message).toMatch(/unknown vendor requires approval/);
+    } finally {
+      await hook.close();
+    }
   });
 
   it("still pause for review when the webhook is down", async () => {
@@ -316,6 +351,7 @@ describe("duplicates and unreadable input", () => {
     const { state } = await runJob(second.id);
     expect(state.status).toBe("DUPLICATE");
     expect(state.errors[0]).toMatch(/was already processed/);
+    expect(await timeline(second.id)).toEqual(["PARSE:PASS", "EXTRACT:PASS", "VALIDATE:PASS", "VERIFY:SKIP", "REJECTED:SKIP"]);
     expect(await job(second.id)).toMatchObject({ status: "DUPLICATE" });
     expect(await ledger()).toHaveLength(1);
     expect((await timeline(second.id)).slice(-2)).toEqual(["VERIFY:SKIP", "REJECTED:SKIP"]);
@@ -357,6 +393,41 @@ describe("restarts", () => {
   });
 });
 
+describe("database failures inside the graph", () => {
+  it("a VERIFY error sends the invoice to human review instead of the ledger", async () => {
+    const inv = makeInvoice();
+    const j = await newJob(invoiceText(inv));
+    llm.reply(inv);
+    const spy = vi.spyOn(prisma.extractedInvoice, "findUnique").mockRejectedValueOnce(new Error("connection reset"));
+    try {
+      const { paused } = await runJob(j.id);
+      expect(paused).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await timeline(j.id)).toEqual(["PARSE:PASS", "EXTRACT:PASS", "VALIDATE:PASS", "VERIFY:FAIL", "HUMAN_REVIEW:WAITING"]);
+    expect(await job(j.id)).toMatchObject({ status: "AWAITING_REVIEW" });
+    expect(await ledger()).toHaveLength(0);
+  });
+
+  it("a STORE error ends the run as STORE_FAILED with the reason recorded", async () => {
+    const inv = makeInvoice();
+    const j = await newJob(invoiceText(inv));
+    llm.reply(inv);
+    const spy = vi.spyOn(prisma.extractedInvoice, "create").mockRejectedValueOnce(new Error("disk full"));
+    try {
+      const { state } = await runJob(j.id);
+      expect(state.status).toBe("STORE_FAILED");
+      expect(state.errors).toEqual(["STORE error: disk full"]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await timeline(j.id)).at(-1)).toBe("STORE:FAIL");
+    expect(await job(j.id)).toMatchObject({ status: "FAILED", currentNode: null });
+    expect(await ledger()).toHaveLength(0);
+  });
+});
+
 describe("STORE edge cases", () => {
   it("updates the job's existing ledger row when a crashed run is resumed", async () => {
     const { storeNode } = await import("../../src/agent/nodes/store.js");
@@ -364,9 +435,10 @@ describe("STORE edge cases", () => {
     const j = await newJob(invoiceText(inv));
     const base = { jobId: j.id, orgId, sourceType: "EMAIL_TEXT" as const, filePath: null, mimeType: null, text: "", retryCount: 1, maxRetries: 2, errors: [], status: "VENDOR_KNOWN", note: null, reviewReason: null, decision: null, invoiceId: null };
     const first = await storeNode({ ...base, extracted: inv });
-    const again = await storeNode({ ...base, extracted: { ...inv, totals: { ...inv.totals, grandTotal: 1375 } } });
+    const again = await storeNode({ ...base, extracted: { ...inv, totals: { subtotal: 1300, tax: 100, grandTotal: 1400 } } });
     expect(again.invoiceId).toBe(first.invoiceId);
     expect(await ledger()).toHaveLength(1);
+    expect((await ledger())[0]).toMatchObject({ subtotalCents: 130000, taxCents: 10000, grandTotalCents: 140000 });
   });
 
   it("reports a race with another job storing the same invoice as DUPLICATE", async () => {
