@@ -4,6 +4,7 @@
 // Gmail intake (sync), OAuth state handling and the outbound mailer's fallbacks.
 // Google is never called: gmailForOrg is replaced by an in-memory mailbox.
 
+import { google } from "googleapis";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +23,8 @@ vi.mock("../../src/ingestion/gmail/oauth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/ingestion/gmail/oauth.js")>()),
   gmailForOrg: vi.fn(),
 }));
-const smtpSend = vi.fn();
+// vi.mock factories are hoisted above imports, so the mock fn must be hoisted too
+const { smtpSend } = vi.hoisted(() => ({ smtpSend: vi.fn() }));
 vi.mock("nodemailer", () => ({ default: { createTransport: vi.fn(() => ({ sendMail: smtpSend })) } }));
 
 const b64url = (s: string | Buffer) => Buffer.from(s).toString("base64url");
@@ -133,7 +135,7 @@ describe("Gmail sync: importing invoices", () => {
     expect(await syncGmail(orgId)).toMatchObject({ imported: 0, skipped: 1 });
   });
 
-  it("searches from the last sync minus an hour, or 30 days back on first sync", async () => {
+  it("searches from the last sync minus an hour", async () => {
     const last = new Date("2026-06-01T12:00:00Z");
     const conn = await connect({ lastSyncedAt: last });
     const box = fakeGmail([]);
@@ -141,6 +143,17 @@ describe("Gmail sync: importing invoices", () => {
     await syncGmail(orgId);
     expect(box.queries[0]).toContain(`after:${last.getTime() / 1000 - 3600}`);
     expect(box.queries[0]).toMatch(/subject:\(invoice OR bill/);
+  });
+
+  it("searches 30 days back on the first sync", async () => {
+    const conn = await connect();
+    const box = fakeGmail([]);
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
+    const before = Math.floor((Date.now() - 30 * 86_400_000) / 1000) - 3600; // same one-hour overlap
+    await syncGmail(orgId);
+    const after = Number(box.queries[0].match(/after:(\d+)/)?.[1]);
+    expect(after).toBeGreaterThanOrEqual(before);
+    expect(after).toBeLessThanOrEqual(before + 5);
   });
 
   it("marks the mailbox for re-auth when Google says the token is revoked", async () => {
@@ -159,17 +172,24 @@ describe("Gmail sync: importing invoices", () => {
   });
 
   it("the scheduler syncs every active mailbox and keeps going after a failure", async () => {
-    const conn = await connect();
-    const other = await createOrg();
-    await prisma.mailboxConnection.create({ data: { orgId: other.id, provider: "gmail", emailAddress: "x@o.test", refreshTokenEnc: "x" } });
-    const good = fakeGmail([{ id: "g1", subject: "Invoice 9", body: "INVOICE nine, total 9.00" }]);
+    // Whatever order the mailboxes come back in, the healthy ones on both sides
+    // of the failing one must still be synced
+    const failing = await createOrg();
+    const orgs = [orgId, failing.id, (await createOrg()).id];
+    for (const id of orgs) {
+      await prisma.mailboxConnection.create({ data: { orgId: id, provider: "gmail", emailAddress: `ap@${id}.test`, refreshTokenEnc: "x" } });
+    }
+    const conns = await prisma.mailboxConnection.findMany();
     vi.mocked(gmailForOrg).mockImplementation(async (id) => {
-      if (id === other.id) throw new Error("boom");
-      return { gmail: good.gmail as unknown as Gmail, conn };
+      if (id === failing.id) throw new Error("boom");
+      const box = fakeGmail([{ id: `g-${id}`, subject: "Invoice 9", body: `INVOICE for ${id}, total 9.00` }]);
+      return { gmail: box.gmail as unknown as Gmail, conn: conns.find((c) => c.orgId === id)! };
     });
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await syncAllMailboxes();
-    expect(await prisma.ingestionJob.count({ where: { orgId } })).toBe(1);
+    expect(vi.mocked(gmailForOrg).mock.calls.map(([id]) => id).sort()).toEqual([...orgs].sort());
+    for (const id of orgs) expect(await prisma.ingestionJob.count({ where: { orgId: id } })).toBe(id === failing.id ? 0 : 1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Gmail sync failed for ${failing.id}: boom`));
   });
 });
 
@@ -183,8 +203,39 @@ describe("Gmail OAuth", () => {
   });
 
   it("rejects a state token signed for another purpose or with another key", () => {
-    expect(() => orgIdFromState(jwt.sign({ orgId, purpose: "login" }, process.env.JWT_SECRET!))).toThrow("Invalid OAuth state");
+    expect(() => orgIdFromState(jwt.sign({ orgId, purpose: "login" }, config.jwtSecret))).toThrow("Invalid OAuth state");
     expect(() => orgIdFromState(jwt.sign({ orgId, purpose: "gmail-oauth" }, "other-key"))).toThrow();
+  });
+
+  it("rejects a state token once its 10 minutes are up", () => {
+    const issuedAt = Math.floor(Date.now() / 1000) - 11 * 60;
+    const stale = jwt.sign({ orgId, purpose: "gmail-oauth", iat: issuedAt, exp: issuedAt + 10 * 60 }, config.jwtSecret);
+    expect(() => orgIdFromState(stale)).toThrow(/jwt expired/);
+    const state = new URL(getConsentUrl(orgId)).searchParams.get("state")!;
+    const { iat, exp } = jwt.decode(state) as { iat: number; exp: number };
+    expect(exp - iat).toBe(600);
+  });
+
+  it("the callback stores the mailbox and redirects to Settings as connected", async () => {
+    Object.assign(config.gmail, { clientId: "id", clientSecret: "secret" });
+    const getToken = vi.spyOn(google.auth.OAuth2.prototype, "getToken").mockImplementation((async () => ({
+      tokens: { refresh_token: "refresh-from-google", scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send" },
+    })) as never);
+    const getProfile = vi.fn(async () => ({ data: { emailAddress: "ap@org.test", historyId: "123" } }));
+    const gmailApi = vi.spyOn(google, "gmail").mockReturnValue({ users: { getProfile } } as never);
+    try {
+      const state = new URL(getConsentUrl(orgId)).searchParams.get("state")!;
+      const res = await request(app).get(`/mailbox/oauth/google/callback?state=${encodeURIComponent(state)}&code=auth-code`);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe("http://app.test/settings?gmail=connected");
+      expect(getToken).toHaveBeenCalledWith("auth-code");
+      const saved = await prisma.mailboxConnection.findUniqueOrThrow({ where: { orgId } });
+      expect(saved).toMatchObject({ provider: "gmail", emailAddress: "ap@org.test", canSend: true, status: "ACTIVE", historyId: "123" });
+      expect(saved.refreshTokenEnc).not.toContain("refresh-from-google"); // stored encrypted
+    } finally {
+      getToken.mockRestore();
+      gmailApi.mockRestore();
+    }
   });
 
   it("the callback redirects to Settings with an error for a bad state", async () => {
@@ -201,6 +252,7 @@ describe("mailer fallbacks", () => {
     vi.mocked(gmailForOrg).mockResolvedValue(null);
     expect(await activeChannel(orgId)).toBe("PREVIEW");
     expect(await sendMail(orgId, mail)).toEqual({ channel: "PREVIEW", status: "DRAFTED" });
+    expect(smtpSend).not.toHaveBeenCalled();
   });
 
   it("SMTP when configured", async () => {
@@ -224,8 +276,16 @@ describe("mailer fallbacks", () => {
 
   it("skips a read-only Gmail connection", async () => {
     const conn = await connect({ canSend: false });
-    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: fakeGmail([]).gmail as unknown as Gmail, conn });
+    const box = fakeGmail([]);
+    vi.mocked(gmailForOrg).mockResolvedValue({ gmail: box.gmail as unknown as Gmail, conn });
     expect(await activeChannel(orgId)).toBe("PREVIEW");
+
+    // ...and falls back to SMTP when that's configured
+    Object.assign(config.smtp, { host: "smtp.test", port: 465, user: "u", pass: "p", from: "ap@sender.test" });
+    expect(await activeChannel(orgId)).toBe("SMTP");
+    expect(await sendMail(orgId, mail)).toEqual({ channel: "SMTP", status: "SENT" });
+    expect(smtpSend).toHaveBeenCalledOnce();
+    expect(box.sent).toHaveLength(0);
   });
 
   it("records a FAILED reminder when sending fails", async () => {
