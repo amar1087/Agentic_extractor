@@ -113,7 +113,7 @@ describe("sessions", () => {
     const user = await createUser(org.id, "admin");
     const claims = { sub: user.id, orgId: org.id, role: "admin", email: user.email, name: user.name };
     const forged = jwt.sign(claims, "wrong-secret");
-    const expired = jwt.sign({ ...claims, exp: Math.floor(Date.now() / 1000) - 60 }, process.env.JWT_SECRET!);
+    const expired = jwt.sign({ ...claims, exp: Math.floor(Date.now() / 1000) - 60 }, config.jwtSecret);
     for (const token of [forged, expired, "garbage"]) {
       const res = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${token}`);
       expect(res.status).toBe(401);
