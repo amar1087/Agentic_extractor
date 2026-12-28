@@ -1,3 +1,6 @@
+// tests/integration/users.test.ts
+// PURPOSE: The Users screen API: admin-only user management and its guard rails.
+
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../../src/server/app.js";
@@ -18,7 +21,7 @@ describe("Users screen (admin only)", () => {
   it("lists the org's users without password hashes, oldest first", async () => {
     const res = await request(app).get("/api/users").set(asAdmin());
     expect(res.status).toBe(200);
-    expect(res.body.map((u: any) => u.id)).toEqual([ctx.admin.id, ctx.reviewer.id, ctx.viewer.id]);
+    expect(res.body.map((u: { id: string }) => u.id)).toEqual([ctx.admin.id, ctx.reviewer.id, ctx.viewer.id]);
     expect(Object.keys(res.body[0]).sort()).toEqual(["createdAt", "email", "id", "name", "role"]);
   });
 

@@ -5,6 +5,7 @@
 import crypto from "crypto";
 import { hashPassword, issueToken, Role } from "../../src/auth/session.js";
 import { prisma } from "../../src/db/client.js";
+import { assertTestDatabase } from "./global-db.js";
 
 export { prisma };
 
@@ -13,8 +14,7 @@ export const PASSWORD = "correct-horse-battery";
 const PASSWORD_HASH = hashPassword(PASSWORD);
 
 export async function resetDb() {
-  const url = process.env.DATABASE_URL ?? "";
-  if (!/test/i.test(new URL(url).pathname)) throw new Error("resetDb() refuses to wipe a non-test database");
+  assertTestDatabase(process.env.DATABASE_URL ?? "");
   const tables = await prisma.$queryRaw<{ schemaname: string; tablename: string }[]>`
     SELECT schemaname, tablename FROM pg_tables
     WHERE schemaname IN ('public', 'langgraph') AND tablename <> '_prisma_migrations'`;

@@ -1,3 +1,7 @@
+// tests/unit/llm-client.test.ts
+// PURPOSE: chatJSON and llmHealth against the fake LLM: Ollama and OpenAI shapes,
+// reasoning-model replies (<think> blocks, answer only in "thinking"), retries and errors.
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { config } from "../../src/config.js";
 import { chatJSON, llmHealth } from "../../src/llm/client.js";
@@ -134,7 +138,7 @@ describe("chatJSON: Ollama request", () => {
     await ask({ images: ["aGVsbG8="] });
     const body = llm.requests[0].body;
     expect(body.model).toBe("qwen2.5vl:7b");
-    expect(body.messages[1].images).toEqual(["aGVsbG8="]);
+    expect(body.messages?.[1]?.images).toEqual(["aGVsbG8="]);
   });
 });
 
@@ -162,7 +166,7 @@ describe("chatJSON: OpenAI-compatible provider (vLLM)", () => {
   it("sends images as data-URL content parts", async () => {
     llm.replyRaw(openAIReply("{}"));
     await ask({ images: ["aGVsbG8="] });
-    const content = llm.requests[0].body.messages[1].content;
+    const content = llm.requests[0].body.messages?.[1]?.content;
     expect(content).toEqual([
       { type: "text", text: "extract this" },
       { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },

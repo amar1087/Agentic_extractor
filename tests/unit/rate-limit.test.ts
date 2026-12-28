@@ -1,3 +1,7 @@
+// tests/unit/rate-limit.test.ts
+// PURPOSE: The rate limiter, its per-key middleware and client IP detection.
+
+import type { Request, Response } from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clientIp, createLimiter, limitBy } from "../../src/server/rateLimit.js";
 
@@ -40,21 +44,26 @@ describe("createLimiter", () => {
 
 describe("limitBy middleware", () => {
   function fakeRes() {
-    const res: any = { headers: {} as Record<string, string> };
-    res.setHeader = (k: string, v: string) => (res.headers[k] = v);
-    res.status = vi.fn(() => res);
-    res.json = vi.fn(() => res);
+    const headers: Record<string, string> = {};
+    const res = {
+      headers,
+      setHeader: (k: string, v: string) => (headers[k] = v),
+      status: vi.fn(),
+      json: vi.fn(),
+    };
+    res.status.mockReturnValue(res);
+    res.json.mockReturnValue(res);
     return res;
   }
 
   it("calls next() under the limit and answers 429 with Retry-After over it", () => {
     const mw = limitBy(createLimiter({ max: 1, windowMs: 60_000 }), () => "k", "Slow down");
     const next = vi.fn();
-    mw({} as any, fakeRes(), next);
+    mw({} as unknown as Request, fakeRes() as unknown as Response, next);
     expect(next).toHaveBeenCalledOnce();
 
     const res = fakeRes();
-    mw({} as any, res, next);
+    mw({} as unknown as Request, res as unknown as Response, next);
     expect(next).toHaveBeenCalledOnce();
     expect(res.status).toHaveBeenCalledWith(429);
     expect(res.json).toHaveBeenCalledWith({ error: "Slow down" });
@@ -63,7 +72,7 @@ describe("limitBy middleware", () => {
 });
 
 describe("clientIp", () => {
-  const req = (headers: Record<string, string>, ip?: string) => ({ get: (h: string) => headers[h.toLowerCase()], ip }) as any;
+  const req = (headers: Record<string, string>, ip?: string) => ({ get: (h: string) => headers[h.toLowerCase()], ip }) as unknown as Request;
 
   it("prefers Cloudflare's connecting-IP header (behind the tunnel every request comes from cloudflared)", () => {
     expect(clientIp(req({ "cf-connecting-ip": "203.0.113.9" }, "127.0.0.1"))).toBe("203.0.113.9");
